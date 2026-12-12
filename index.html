@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0d1117">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>FitClips — Functional Workout Tracker</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="stylesheet" href="./css/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header with Persistent Rest Timer Pill -->
+    <header class="top-bar">
+      <div class="brand">
+        <div class="brand-badge" aria-hidden="true">▶</div>
+        <span>FitClips</span>
+      </div>
+      <button id="timer-pill" class="timer-pill" type="button" aria-label="Open Rest Timer">
+        <span aria-hidden="true">⏱</span>
+        <span id="timer-pill-text">01:30</span>
+      </button>
+    </header>
+
+    <!-- VIEW 1: WORKOUT LOG (FitNotes-style) -->
+    <main id="view-workout" class="view active">
+      <div class="date-bar">
+        <button id="btn-prev-day" class="date-nav-btn" type="button" aria-label="Previous day">‹</button>
+        <button id="btn-date-center" class="date-center" type="button">
+          <div id="workout-date-title" class="date-label">Today</div>
+          <div id="workout-date-sub" class="date-sub"></div>
+        </button>
+        <button id="btn-next-day" class="date-nav-btn" type="button" aria-label="Next day">›</button>
+      </div>
+
+      <div class="row-between" style="margin-bottom: 12px;">
+        <button id="btn-add-workout-exercise" class="btn btn-primary" type="button" style="flex: 1;">
+          + Add Exercise
+        </button>
+        <button id="btn-jump-today" class="btn btn-secondary" type="button" style="display: none;">
+          Today
+        </button>
+      </div>
+
+      <div id="workout-entries"></div>
+    </main>
+
+    <!-- VIEW 2: CALENDAR -->
+    <section id="view-calendar" class="view">
+      <div class="cal-header">
+        <button id="btn-cal-prev" class="date-nav-btn" type="button" aria-label="Previous month">‹</button>
+        <div class="row-gap">
+          <span id="cal-month-title" class="cal-month-title"></span>
+        </div>
+        <div class="row-gap">
+          <button id="btn-cal-today" class="btn btn-secondary btn-sm" type="button">Today</button>
+          <button id="btn-cal-next" class="date-nav-btn" type="button" aria-label="Next month">›</button>
+        </div>
+      </div>
+
+      <div id="cal-stats" class="stats-strip"></div>
+
+      <div class="cal-weekdays">
+        <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+      </div>
+      <div id="cal-grid" class="cal-grid"></div>
+
+      <div id="cal-day-detail" style="margin-top: 14px;"></div>
+    </section>
+
+    <!-- VIEW 3: EXERCISE LIBRARY -->
+    <section id="view-exercises" class="view">
+      <div class="row-gap" style="margin-bottom: 10px;">
+        <input id="exercise-search" class="input" type="search" placeholder="Search exercises or cues..." style="flex: 1;">
+        <button id="btn-new-exercise" class="btn btn-primary" type="button">+ New</button>
+      </div>
+
+      <div class="row-between">
+        <span style="font-size: 0.78rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em;">
+          Filter by Muscles
+        </span>
+        <div class="row-gap">
+          <button id="btn-muscle-match-mode" class="btn btn-secondary btn-sm" type="button" title="Toggle Any vs All selected muscles">
+            Match: Any
+          </button>
+          <button id="btn-open-categories" class="btn btn-secondary btn-sm" type="button">
+            Edit Muscles
+          </button>
+        </div>
+      </div>
+
+      <div id="library-muscle-chips" class="chip-row"></div>
+      <div id="exercise-list"></div>
+    </section>
+
+    <!-- VIEW 4: SETTINGS -->
+    <section id="view-settings" class="view">
+      <div class="card">
+        <h2 class="card-title" style="margin-bottom: 10px;">Workout &amp; Timer Preferences</h2>
+        <div class="toggle-row">
+          <div>
+            <div style="font-weight: 600;">Weight Unit</div>
+            <div style="font-size: 0.8rem; color: var(--text-muted);">Used across all sets and volume</div>
+          </div>
+          <select id="setting-unit" class="input" style="width: auto;">
+            <option value="kg">kg</option>
+            <option value="lb">lb</option>
+          </select>
+        </div>
+        <div class="toggle-row">
+          <div>
+            <div style="font-weight: 600;">Default Rest Timer</div>
+            <div style="font-size: 0.8rem; color: var(--text-muted);">Preset duration between sets</div>
+          </div>
+          <select id="setting-default-rest" class="input" style="width: auto;">
+            <option value="30">30s</option>
+            <option value="45">45s</option>
+            <option value="60">60s</option>
+            <option value="90">90s</option>
+            <option value="120">2:00</option>
+            <option value="180">3:00</option>
+          </select>
+        </div>
+        <div class="toggle-row">
+          <div>
+            <div style="font-weight: 600;">Auto-start Rest Timer</div>
+            <div style="font-size: 0.8rem; color: var(--text-muted);">Start timer right after logging a set</div>
+          </div>
+          <input id="setting-auto-timer" type="checkbox" style="width: 20px; height: 20px; accent-color: var(--accent);">
+        </div>
+        <div class="toggle-row">
+          <div>
+            <div style="font-weight: 600;">Timer Sound Chime</div>
+            <div style="font-size: 0.8rem; color: var(--text-muted);">Play chime when rest ends</div>
+          </div>
+          <input id="setting-sound" type="checkbox" style="width: 20px; height: 20px; accent-color: var(--accent);">
+        </div>
+        <div class="toggle-row">
+          <div>
+            <div style="font-weight: 600;">Timer Vibration</div>
+            <div style="font-size: 0.8rem; color: var(--text-muted);">Vibrate phone when rest ends</div>
+          </div>
+          <input id="setting-vibrate" type="checkbox" style="width: 20px; height: 20px; accent-color: var(--accent);">
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row-between" style="margin-bottom: 10px;">
+          <h2 class="card-title">Muscle Categories</h2>
+          <button id="btn-settings-categories" class="btn btn-secondary btn-sm" type="button">Manage</button>
+        </div>
+        <div id="settings-categories-preview" class="muscle-tags"></div>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title" style="margin-bottom: 6px;">Backup &amp; Restore</h2>
+        <p style="font-size: 0.82rem; color: var(--text-muted); margin: 0 0 12px;">
+          Export your workout history, muscle categories, and exercise metadata as JSON. Uploaded video files stay stored locally on this device in IndexedDB for instant offline playback.
+        </p>
+        <div class="row-gap">
+          <button id="btn-export-json" class="btn btn-secondary" type="button" style="flex: 1;">Export JSON</button>
+          <label class="btn btn-secondary" style="flex: 1; margin: 0;">
+            Import JSON
+            <input id="input-import-json" type="file" accept="application/json" style="display: none;">
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bottom Navigation -->
+    <nav class="bottom-nav" aria-label="Main navigation">
+      <div class="bottom-nav-inner">
+        <button class="nav-item active" data-view="workout" type="button">
+          <span class="nav-icon" aria-hidden="true">🏋️</span>
+          <span>Workout</span>
+        </button>
+        <button class="nav-item" data-view="calendar" type="button">
+          <span class="nav-icon" aria-hidden="true">📅</span>
+          <span>Calendar</span>
+        </button>
+        <button class="nav-item" data-view="exercises" type="button">
+          <span class="nav-icon" aria-hidden="true">🎬</span>
+          <span>Exercises</span>
+        </button>
+        <button class="nav-item" data-view="settings" type="button">
+          <span class="nav-icon" aria-hidden="true">⚙️</span>
+          <span>Settings</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- MODAL: Exercise Picker (for adding to a workout day) -->
+  <div id="modal-picker" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="picker-title">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h3 id="picker-title" class="modal-title">Add Exercise to Workout</h3>
+        <button class="btn-icon" data-close-modal="modal-picker" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="row-gap" style="margin-bottom: 8px;">
+        <input id="picker-search" class="input" type="search" placeholder="Search exercises..." style="flex: 1;">
+        <button id="btn-picker-create" class="btn btn-primary btn-sm" type="button">+ New</button>
+      </div>
+      <div id="picker-muscle-chips" class="chip-row"></div>
+      <div id="picker-list"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: Create / Edit Exercise (with Video Upload + URL + Multi-Muscle Selector) -->
+  <div id="modal-exercise" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="exercise-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h3 id="exercise-modal-title" class="modal-title">New Exercise</h3>
+        <button class="btn-icon" data-close-modal="modal-exercise" type="button" aria-label="Close">✕</button>
+      </div>
+      <form id="form-exercise">
+        <input id="ex-id" type="hidden">
+        <div class="form-group">
+          <label class="form-label" for="ex-name">Exercise Name *</label>
+          <input id="ex-name" class="input" type="text" required placeholder="e.g., Single-Leg RDL to Press">
+        </div>
+
+        <div class="form-group">
+          <div class="row-between" style="margin-bottom: 6px;">
+            <label class="form-label" style="margin: 0;">Muscle Groups (select all involved)</label>
+            <button id="btn-quick-add-cat" class="btn btn-secondary btn-sm" type="button">+ Category</button>
+          </div>
+          <div id="ex-muscle-selector" class="chip-row" style="margin-top: 0;"></div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Screen Recording / Video Clip (stored offline on device)</label>
+          <div class="row-gap">
+            <label class="btn btn-secondary" style="flex: 1; margin: 0;">
+              📹 Pick Video from Phone
+              <input id="ex-video-file" type="file" accept="video/*" style="display: none;">
+            </label>
+            <button id="btn-clear-video" class="btn btn-danger btn-sm" type="button" style="display: none;">Remove</button>
+          </div>
+          <div id="ex-video-status" style="font-size: 0.78rem; color: var(--text-muted); margin-top: 6px;"></div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="ex-video-url">Or Video Link (Instagram Reel, YouTube, etc.)</label>
+          <input id="ex-video-url" class="input" type="url" placeholder="https://www.instagram.com/reel/...">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="ex-notes">Coaching Cues / Notes</label>
+          <textarea id="ex-notes" class="textarea" placeholder="Tempo, grip, stance, reminders..."></textarea>
+        </div>
+
+        <div class="row-between" style="margin-top: 14px;">
+          <button id="btn-delete-exercise" class="btn btn-danger" type="button" style="display: none;">Delete</button>
+          <div class="row-gap" style="margin-left: auto;">
+            <button class="btn btn-secondary" data-close-modal="modal-exercise" type="button">Cancel</button>
+            <button class="btn btn-primary" type="submit">Save Exercise</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Video Player -->
+  <div id="modal-video" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="video-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h3 id="video-modal-title" class="modal-title">Exercise Video</h3>
+        <button class="btn-icon" data-close-modal="modal-video" type="button" aria-label="Close">✕</button>
+      </div>
+      <div id="video-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: Exercise History -->
+  <div id="modal-history" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="history-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h3 id="history-modal-title" class="modal-title">Exercise History</h3>
+        <button class="btn-icon" data-close-modal="modal-history" type="button" aria-label="Close">✕</button>
+      </div>
+      <div id="history-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: Manage Muscle Categories -->
+  <div id="modal-categories" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="cat-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h3 id="cat-modal-title" class="modal-title">Muscle Categories</h3>
+        <button class="btn-icon" data-close-modal="modal-categories" type="button" aria-label="Close">✕</button>
+      </div>
+      <form id="form-category" class="row-gap" style="margin-bottom: 14px;">
+        <input id="cat-color" type="color" value="#22c55e" style="width: 44px; height: 42px; padding: 3px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg);">
+        <input id="cat-name" class="input" type="text" required placeholder="New muscle (e.g., Forearms, Hamstrings)" style="flex: 1;">
+        <button class="btn btn-primary" type="submit">Add</button>
+      </form>
+      <div id="categories-list"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: Rest Timer -->
+  <div id="modal-timer" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="timer-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h3 id="timer-modal-title" class="modal-title">Rest Timer</h3>
+        <button class="btn-icon" data-close-modal="modal-timer" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="timer-big-wrap">
+        <div id="timer-big-time" class="timer-big-time">01:30</div>
+        <div class="timer-progress-track">
+          <div id="timer-progress-fill" class="timer-progress-fill" style="width: 100%;"></div>
+        </div>
+        <div class="row-gap" style="justify-content: center; margin-bottom: 14px;">
+          <button id="btn-timer-minus" class="btn btn-secondary" type="button">-15s</button>
+          <button id="btn-timer-toggle" class="btn btn-primary" type="button" style="min-width: 118px;">Start</button>
+          <button id="btn-timer-plus" class="btn btn-secondary" type="button">+15s</button>
+          <button id="btn-timer-reset" class="btn btn-secondary" type="button">Reset</button>
+        </div>
+      </div>
+      <div class="form-label">Quick Presets</div>
+      <div class="preset-grid">
+        <button class="btn btn-secondary" data-timer-preset="30" type="button">0:30</button>
+        <button class="btn btn-secondary" data-timer-preset="45" type="button">0:45</button>
+        <button class="btn btn-secondary" data-timer-preset="60" type="button">1:00</button>
+        <button class="btn btn-secondary" data-timer-preset="90" type="button">1:30</button>
+        <button class="btn btn-secondary" data-timer-preset="120" type="button">2:00</button>
+        <button class="btn btn-secondary" data-timer-preset="180" type="button">3:00</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

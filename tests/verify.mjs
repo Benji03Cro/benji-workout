@@ -1,0 +1,190 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+import {
+  DEFAULT_CATEGORIES,
+  DEFAULT_EXERCISES,
+  formatDateKey,
+  parseDateKey,
+  shiftDateKey,
+  formatHumanDate,
+  getMonthGrid,
+  filterExercises,
+  estimate1RM,
+  getPreviousSession,
+  getExerciseHistory,
+  computeExercisePRs,
+  isSetPR,
+  getDaySummary,
+  formatTimer,
+  parseVideoUrl,
+  sanitizeBackupPayload
+} from '../js/core.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const rootDir = path.resolve(__dirname, '..');
+
+let passed = 0;
+function test(name, fn) {
+  try {
+    fn();
+    passed++;
+    console.log(`  ✓ ${name}`);
+  } catch (err) {
+    console.error(`  ✗ ${name}`);
+    console.error(`    ${err.message}`);
+    process.exitCode = 1;
+  }
+}
+
+console.log('Running FitClips automated verification suite...\n');
+
+// 1. Date helpers & Calendar Grid
+test('Date formatting, parsing, and shifting stay in local calendar days', () => {
+  const dt = parseDateKey('2026-12-12');
+  assert.equal(formatDateKey(dt), '2026-12-12');
+  assert.equal(shiftDateKey('2026-12-31', 1), '2027-01-01');
+  assert.equal(shiftDateKey('2026-03-01', -1), '2026-02-28');
+  assert.equal(formatHumanDate('2026-12-12', '2026-12-12'), 'Today');
+  assert.equal(formatHumanDate('2026-12-11', '2026-12-12'), 'Yesterday');
+  assert.equal(formatHumanDate('2026-12-13', '2026-12-12'), 'Tomorrow');
+});
+
+test('Calendar month grid is Monday-first and complete rows of 7', () => {
+  const grid = getMonthGrid(2026, 11, '2026-12-12'); // Dec 2026 (Dec 1 is Tuesday)
+  assert.equal(grid.length % 7, 0);
+  assert.equal(grid[0].dateKey, '2026-11-30'); // Monday before Dec 1
+  assert.equal(grid[1].dateKey, '2026-12-01');
+  assert.equal(grid.find((c) => c.dateKey === '2026-12-12')?.isToday, true);
+  assert.equal(grid.filter((c) => c.inCurrentMonth).length, 31);
+});
+
+// 2. Multi-muscle functional exercise filtering
+test('Multi-muscle filtering supports both ANY and ALL match modes', () => {
+  const anyCoreOrShoulders = filterExercises(DEFAULT_EXERCISES, {
+    muscleIds: ['core', 'shoulders'],
+    matchMode: 'any'
+  });
+  assert.equal(anyCoreOrShoulders.length, 4);
+
+  const allCoreAndShoulders = filterExercises(DEFAULT_EXERCISES, {
+    muscleIds: ['core', 'shoulders'],
+    matchMode: 'all'
+  });
+  assert.equal(allCoreAndShoulders.length, 1);
+  assert.equal(allCoreAndShoulders[0].id, 'ex-turkish-getup');
+
+  const queryFiltered = filterExercises(DEFAULT_EXERCISES, { query: 'hinge' });
+  assert.equal(queryFiltered.length, 1);
+  assert.equal(queryFiltered[0].id, 'ex-kb-swing');
+});
+
+// 3. History, previous session, PR detection & Day Summary
+test('Previous session, PR detection, and day summary compute accurately', () => {
+  const workouts = [
+    {
+      dateKey: '2026-12-10',
+      entries: [
+        {
+          exerciseId: 'ex-kb-swing',
+          sets: [
+            { id: 's1', weight: 16, reps: 15, note: '' },
+            { id: 's2', weight: 20, reps: 12, note: '' }
+          ]
+        }
+      ]
+    },
+    {
+      dateKey: '2026-12-12',
+      entries: [
+        {
+          exerciseId: 'ex-kb-swing',
+          sets: [{ id: 's3', weight: 24, reps: 12, note: 'strong' }]
+        },
+        {
+          exerciseId: 'ex-turkish-getup',
+          sets: [{ id: 's4', weight: 16, reps: 3, note: '' }]
+        }
+      ]
+    }
+  ];
+
+  const prev = getPreviousSession(workouts, 'ex-kb-swing', '2026-12-12');
+  assert.equal(prev?.dateKey, '2026-12-10');
+  assert.equal(prev?.sets.length, 2);
+
+  const history = getExerciseHistory(workouts, 'ex-kb-swing');
+  assert.equal(history.length, 2);
+  assert.equal(history[0].dateKey, '2026-12-12');
+
+  assert.equal(estimate1RM(100, 1), 100);
+  assert.equal(estimate1RM(100, 10), 133.3);
+
+  const prs = computeExercisePRs(workouts, 'ex-kb-swing');
+  assert.equal(prs.maxWeight, 24);
+  assert.equal(isSetPR({ id: 's3', weight: 24, reps: 12 }, workouts, 'ex-kb-swing'), true);
+  // First-ever set for Turkish Get-Up shouldn't show as a "broken" PR yet
+  assert.equal(isSetPR({ id: 's4', weight: 16, reps: 3 }, workouts, 'ex-turkish-getup'), false);
+
+  const exMap = new Map(DEFAULT_EXERCISES.map((e) => [e.id, e]));
+  const catMap = new Map(DEFAULT_CATEGORIES.map((c) => [c.id, c]));
+  const summary = getDaySummary(workouts[1], exMap, catMap);
+  assert.equal(summary.exerciseCount, 2);
+  assert.equal(summary.setCount, 2);
+  assert.equal(summary.totalVolume, 24 * 12 + 16 * 3);
+  assert.ok(summary.muscleCategories.some((c) => c.id === 'glutes'));
+  assert.ok(summary.muscleCategories.some((c) => c.id === 'shoulders'));
+});
+
+// 4. Timer & Video URL parsing
+test('Rest timer formatting and video URL detection work for Instagram, YouTube, and MP4', () => {
+  assert.equal(formatTimer(90), '01:30');
+  assert.equal(formatTimer(5), '00:05');
+  assert.equal(formatTimer(-3), '00:00');
+
+  assert.equal(parseVideoUrl('https://www.instagram.com/reel/ABC123/')?.type, 'instagram');
+  const yt = parseVideoUrl('https://youtu.be/dQw4w9WgXcQ');
+  assert.equal(yt?.type, 'youtube');
+  assert.ok(yt?.embedUrl.includes('youtube.com/embed/dQw4w9WgXcQ'));
+  assert.equal(parseVideoUrl('https://example.com/clip.mp4')?.type, 'direct');
+  assert.equal(parseVideoUrl(''), null);
+});
+
+// 5. Backup sanitization
+test('Backup payload sanitization validates structure and falls back cleanly', () => {
+  const clean = sanitizeBackupPayload({
+    categories: [{ id: 'c1', name: 'Core', color: '#fff' }],
+    exercises: [{ id: 'e1', name: 'Plank', muscleIds: ['c1'] }],
+    workouts: [{ dateKey: '2026-12-12', entries: [] }],
+    settings: { unit: 'lb' }
+  });
+  assert.equal(clean.settings.unit, 'lb');
+  assert.equal(clean.settings.defaultRestSeconds, 90);
+  assert.throws(() => sanitizeBackupPayload(null));
+});
+
+// 6. Static DOM ID & JS syntax verification
+test('All getElementById targets in js/app.js exist in index.html', () => {
+  const html = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  const appJs = fs.readFileSync(path.join(rootDir, 'js', 'app.js'), 'utf8');
+  const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
+  const referencedIds = [...appJs.matchAll(/getElementById\(['"]([^'"]+)['"]\)/g)].map((m) => m[1]);
+  const missing = referencedIds.filter((id) => !htmlIds.has(id) && id !== 'modal-video-slot');
+  assert.deepEqual(missing, [], `Missing DOM IDs in index.html: ${missing.join(', ')}`);
+});
+
+test('All JS files pass Node syntax checks and PWA assets exist', () => {
+  const jsFiles = ['js/core.js', 'js/db.js', 'js/timer.js', 'js/app.js', 'sw.js'];
+  for (const rel of jsFiles) {
+    execFileSync(process.execPath, ['--check', path.join(rootDir, rel)]);
+  }
+  const requiredFiles = ['index.html', 'manifest.json', 'icon.svg', 'css/styles.css', 'README.md'];
+  for (const rel of requiredFiles) {
+    assert.ok(fs.existsSync(path.join(rootDir, rel)), `Missing file: ${rel}`);
+  }
+});
+
+console.log(`\n${passed} checks passed.`);
