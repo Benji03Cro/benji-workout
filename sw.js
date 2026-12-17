@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fitclips-v2';
+const CACHE_NAME = 'fitclips-v3';
 const ASSETS = [
   './',
   './index.html',
@@ -8,7 +8,8 @@ const ASSETS = [
   './js/core.js',
   './js/db.js',
   './js/timer.js',
-  './js/app.js'
+  './js/app.js',
+  './assets/bipzatajmer.mp3.mp4'
 ];
 
 self.addEventListener('install', (event) => {

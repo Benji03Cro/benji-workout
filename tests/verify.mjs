@@ -155,10 +155,11 @@ test('Rest timer formatting and video URL detection work for Instagram, YouTube,
   assert.equal(parseVideoUrl(''), null);
 });
 
-test('RestTimer unlocks Web Audio API, plays offline beeps when unmuted, and respects mute', () => {
+test('RestTimer unlocks audio, plays audio file with mute support, and falls back to Web Audio beep', () => {
   let createdOscillators = 0;
   let resumedCalls = 0;
   let bufferStarted = 0;
+  const startedBuffers = [];
 
   class MockAudioContext {
     constructor() {
@@ -172,16 +173,18 @@ test('RestTimer unlocks Web Audio API, plays offline beeps when unmuted, and res
       return Promise.resolve();
     }
     createBuffer() {
-      return {};
+      return { isSilentUnlock: true };
     }
     createBufferSource() {
-      return {
+      const node = {
         buffer: null,
         connect() {},
         start() {
           bufferStarted++;
+          startedBuffers.push(node.buffer);
         }
       };
+      return node;
     }
     createOscillator() {
       createdOscillators++;
@@ -218,10 +221,23 @@ test('RestTimer unlocks Web Audio API, plays offline beeps when unmuted, and res
     assert.ok(resumedCalls >= 1);
     assert.equal(bufferStarted, 1);
 
+    // 1. Plays loaded audio buffer when unmuted
+    const fakeDecodedAudio = { isDecodedMp3: true };
+    timer._finishAudioBuffer = fakeDecodedAudio;
     timer.playFinishChime();
-    assert.equal(createdOscillators, 3);
+    assert.equal(bufferStarted, 2);
+    assert.equal(startedBuffers[1], fakeDecodedAudio);
+    assert.equal(createdOscillators, 0);
 
+    // 2. Respects Mute setting
     soundEnabled = false;
+    timer.playFinishChime();
+    assert.equal(bufferStarted, 2);
+    assert.equal(createdOscillators, 0);
+
+    // 3. Falls back to synthesized Web Audio beep if file playback is unavailable
+    soundEnabled = true;
+    timer._finishAudioBuffer = null;
     timer.playFinishChime();
     assert.equal(createdOscillators, 3);
     assert.ok(!DEFAULT_SETTINGS.autoStartTimer);
@@ -259,7 +275,7 @@ test('All JS files pass Node syntax checks and PWA assets exist', () => {
   for (const rel of jsFiles) {
     execFileSync(process.execPath, ['--check', path.join(rootDir, rel)]);
   }
-  const requiredFiles = ['index.html', 'manifest.json', 'icon.svg', 'css/styles.css', 'README.md'];
+  const requiredFiles = ['index.html', 'manifest.json', 'icon.svg', 'css/styles.css', 'README.md', 'assets/bipzatajmer.mp3.mp4'];
   for (const rel of requiredFiles) {
     assert.ok(fs.existsSync(path.join(rootDir, rel)), `Missing file: ${rel}`);
   }

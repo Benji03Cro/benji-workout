@@ -1,10 +1,13 @@
-// Gym Rest Timer with timestamp accuracy, Web Audio chime, and haptic vibration
+// Gym Rest Timer with timestamp accuracy, audio file playback + Web Audio fallback, and haptic vibration
+
+const DEFAULT_FINISH_SOUND_URL = './assets/bipzatajmer.mp3.mp4';
 
 export class RestTimer {
-  constructor({ onTick, onComplete, getSettings }) {
+  constructor({ onTick, onComplete, getSettings, soundUrl = DEFAULT_FINISH_SOUND_URL }) {
     this.onTick = onTick;
     this.onComplete = onComplete;
     this.getSettings = getSettings;
+    this.soundUrl = soundUrl;
 
     this.durationSeconds = 90;
     this.remainingSeconds = 90;
@@ -13,39 +16,152 @@ export class RestTimer {
     this._interval = null;
     this._audioCtx = null;
     this._audioUnlocked = false;
+    this._finishAudioBuffer = null;
+    this._bufferLoadPromise = null;
+    this._audioEl = null;
+    this._elUnlocked = false;
+  }
+
+  _decodeAudioData(ctx, arrayBuffer) {
+    return new Promise((resolve, reject) => {
+      try {
+        const result = ctx.decodeAudioData(arrayBuffer, resolve, reject);
+        if (result && typeof result.then === 'function') {
+          result.then(resolve, reject);
+        }
+      } catch (err) {
+        reject(err);
+      }
+    });
+  }
+
+  _preloadAudioBuffer() {
+    if (this._finishAudioBuffer || this._bufferLoadPromise || !this.soundUrl) {
+      return this._bufferLoadPromise;
+    }
+    if (typeof fetch !== 'function' || !this._audioCtx) return null;
+
+    const ctx = this._audioCtx;
+    this._bufferLoadPromise = fetch(this.soundUrl)
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.arrayBuffer();
+      })
+      .then((arr) => this._decodeAudioData(ctx, arr))
+      .then((decoded) => {
+        this._finishAudioBuffer = decoded;
+        return decoded;
+      })
+      .catch(() => {
+        this._bufferLoadPromise = null;
+        return null;
+      });
+
+    return this._bufferLoadPromise;
   }
 
   unlockAudio() {
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return;
-      if (!this._audioCtx) this._audioCtx = new AudioCtx();
-      const ctx = this._audioCtx;
-      if (ctx.state === 'suspended') {
-        ctx.resume().catch(() => {});
-      }
-      if (!this._audioUnlocked) {
-        const buffer = ctx.createBuffer(1, 1, 22050);
-        const source = ctx.createBufferSource();
-        source.buffer = buffer;
-        source.connect(ctx.destination);
-        source.start(0);
-        if (ctx.state === 'running') {
-          this._audioUnlocked = true;
+      if (AudioCtx) {
+        if (!this._audioCtx) this._audioCtx = new AudioCtx();
+        const ctx = this._audioCtx;
+        if (ctx.state === 'suspended') {
+          ctx.resume().catch(() => {});
         }
+        if (!this._audioUnlocked) {
+          const buffer = ctx.createBuffer(1, 1, 22050);
+          const source = ctx.createBufferSource();
+          source.buffer = buffer;
+          source.connect(ctx.destination);
+          source.start(0);
+          if (ctx.state === 'running') {
+            this._audioUnlocked = true;
+          }
+        }
+        this._preloadAudioBuffer();
       }
     } catch {
       // AudioContext unavailable
     }
+
+    try {
+      if (typeof Audio !== 'undefined' && this.soundUrl && !this._elUnlocked) {
+        if (!this._audioEl) {
+          this._audioEl = new Audio(this.soundUrl);
+          this._audioEl.preload = 'auto';
+        }
+        const el = this._audioEl;
+        if (el.paused) {
+          el.muted = true;
+          const p = el.play();
+          if (p && typeof p.then === 'function') {
+            p.then(() => {
+              el.pause();
+              el.currentTime = 0;
+              el.muted = false;
+              this._elUnlocked = true;
+            }).catch(() => {
+              el.muted = false;
+            });
+          } else {
+            el.pause();
+            el.currentTime = 0;
+            el.muted = false;
+            this._elUnlocked = true;
+          }
+        }
+      }
+    } catch {
+      // HTMLAudioElement unavailable
+    }
   }
 
-  playFinishChime() {
-    const settings = this.getSettings();
-    if (settings.vibrateEnabled && typeof navigator !== 'undefined' && navigator.vibrate) {
-      navigator.vibrate([180, 90, 180, 90, 260]);
-    }
-    if (!settings.soundEnabled) return;
+  _tryPlayAudioBuffer() {
+    try {
+      const ctx = this._audioCtx;
+      const buffer = this._finishAudioBuffer;
+      if (!ctx || !buffer) return false;
 
+      const startSource = () => {
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.connect(ctx.destination);
+        source.start(0);
+      };
+
+      if (ctx.state === 'suspended') {
+        ctx.resume().then(startSource).catch(() => this._playFallbackBeep());
+      } else {
+        startSource();
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  _tryPlayAudioElement() {
+    try {
+      if (typeof Audio === 'undefined' || !this.soundUrl) return false;
+      if (!this._audioEl) {
+        this._audioEl = new Audio(this.soundUrl);
+        this._audioEl.preload = 'auto';
+      }
+      const el = this._audioEl;
+      el.muted = false;
+      el.currentTime = 0;
+      const playPromise = el.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => this._playFallbackBeep());
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  _playFallbackBeep() {
     try {
       this.unlockAudio();
       const ctx = this._audioCtx;
@@ -78,6 +194,22 @@ export class RestTimer {
     } catch {
       // Ignore audio errors
     }
+  }
+
+  playFinishChime() {
+    const settings = this.getSettings();
+    if (settings.vibrateEnabled && typeof navigator !== 'undefined' && navigator.vibrate) {
+      navigator.vibrate([180, 90, 180, 90, 260]);
+    }
+    if (!settings.soundEnabled) return;
+
+    if (this._tryPlayAudioBuffer()) {
+      return;
+    }
+    if (this._tryPlayAudioElement()) {
+      return;
+    }
+    this._playFallbackBeep();
   }
 
   start(seconds = this.durationSeconds) {
