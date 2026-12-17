@@ -19,6 +19,7 @@ import {
 
 import {
   initializeData,
+  getAll,
   putItem,
   deleteItem,
   clearAndBulkPut,
@@ -28,6 +29,8 @@ import {
   deleteVideoBlob,
   generateVideoThumbnail
 } from './db.js';
+
+import { createFullBackupZip, parseFullBackupZip } from './backup.js';
 
 import { RestTimer } from './timer.js';
 
@@ -1194,7 +1197,95 @@ function bindEvents() {
     document.getElementById(id).addEventListener('change', updateSetting);
   });
 
-  // Export / Import JSON
+  // Export / Import Full Backup (.zip) and Metadata (.json)
+  const setBackupStatus = (msg, isError = false) => {
+    const el = document.getElementById('backup-status');
+    if (!el) return;
+    el.textContent = msg;
+    el.style.color = isError ? 'var(--danger)' : 'var(--text-muted)';
+  };
+
+  const applyRestoredBackup = async (restored, { includeVideos = false } = {}) => {
+    await clearAndBulkPut('categories', restored.categories);
+    await clearAndBulkPut('exercises', restored.exercises);
+    await clearAndBulkPut('workouts', restored.workouts);
+    if (includeVideos) {
+      await clearAndBulkPut('videos', restored.videoRecords || []);
+    }
+    await saveSettings(restored.settings);
+
+    revokeAllObjectUrls();
+    state.expandedVideoExercises.clear();
+    state.categories = restored.categories;
+    state.exercises = restored.exercises;
+    state.workouts = restored.workouts;
+    state.settings = restored.settings;
+    persistSoundPreference(Boolean(state.settings.soundEnabled));
+    if (!timer.running) timer.reset(state.settings.defaultRestSeconds);
+
+    renderSettingsView();
+    await renderWorkoutView();
+    renderExerciseLibrary();
+    renderCalendarView();
+  };
+
+  document.getElementById('btn-export-zip').addEventListener('click', async () => {
+    const btn = document.getElementById('btn-export-zip');
+    const prevLabel = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Exporting...';
+    setBackupStatus('Packaging exercises and video clips...');
+    try {
+      const videoRecords = await getAll('videos');
+      const { zipUint8, filename, exerciseCount, videoCount } = await createFullBackupZip({
+        categories: state.categories,
+        exercises: state.exercises,
+        workouts: state.workouts,
+        settings: state.settings,
+        videoRecords
+      });
+      const blob = new Blob([zipUint8], { type: 'application/zip' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+
+      const statusMsg = `Exported ${exerciseCount} exercises and ${videoCount} videos`;
+      setBackupStatus(statusMsg);
+      showToast(statusMsg);
+    } catch (err) {
+      const errMsg = err.message || 'Full backup export failed';
+      setBackupStatus(errMsg, true);
+      showToast(errMsg);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = prevLabel;
+    }
+  });
+
+  document.getElementById('input-import-zip').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBackupStatus('Importing backup...');
+    try {
+      const restored = await parseFullBackupZip(file);
+      await applyRestoredBackup(restored, { includeVideos: true });
+      const statusMsg = `Imported ${restored.exercises.length} exercises and ${restored.videoRecords.length} videos`;
+      setBackupStatus(statusMsg);
+      showToast(statusMsg);
+    } catch (err) {
+      const errMsg = err.message || 'Full backup import failed';
+      setBackupStatus(errMsg, true);
+      showToast(errMsg);
+    } finally {
+      e.target.value = '';
+    }
+  });
+
   document.getElementById('btn-export-json').addEventListener('click', () => {
     const payload = {
       app: 'FitClips',
@@ -1212,6 +1303,7 @@ function bindEvents() {
     a.download = `fitclips-backup-${formatDateKey(new Date())}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setBackupStatus(`Exported ${state.exercises.length} exercises (JSON only)`);
     showToast('Backup exported');
   });
 
@@ -1221,19 +1313,14 @@ function bindEvents() {
     try {
       const text = await file.text();
       const normalized = sanitizeBackupPayload(JSON.parse(text));
-      await clearAndBulkPut('categories', normalized.categories);
-      await clearAndBulkPut('exercises', normalized.exercises);
-      await clearAndBulkPut('workouts', normalized.workouts);
-      await saveSettings(normalized.settings);
-      state.categories = normalized.categories;
-      state.exercises = normalized.exercises;
-      state.workouts = normalized.workouts;
-      state.settings = normalized.settings;
-      persistSoundPreference(Boolean(state.settings.soundEnabled));
-      renderSettingsView();
+      await applyRestoredBackup(normalized, { includeVideos: false });
+      const statusMsg = `Imported ${normalized.exercises.length} exercises (JSON only)`;
+      setBackupStatus(statusMsg);
       showToast('Backup restored');
     } catch (err) {
-      showToast(err.message || 'Import failed');
+      const errMsg = err.message || 'Import failed';
+      setBackupStatus(errMsg, true);
+      showToast(errMsg);
     } finally {
       e.target.value = '';
     }

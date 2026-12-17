@@ -25,14 +25,15 @@ import {
   sanitizeBackupPayload
 } from '../js/core.js';
 import { RestTimer } from '../js/timer.js';
+import { createFullBackupZip, parseFullBackupZip } from '../js/backup.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
 
 let passed = 0;
-function test(name, fn) {
+async function test(name, fn) {
   try {
-    fn();
+    await fn();
     passed++;
     console.log(`  ✓ ${name}`);
   } catch (err) {
@@ -260,8 +261,65 @@ test('Backup payload sanitization validates structure and falls back cleanly', (
   assert.throws(() => sanitizeBackupPayload(null));
 });
 
+await test('Full Backup ZIP export and import round-trips exercises, logs, and video blobs', async () => {
+  const sampleBytes = new Uint8Array([0, 1, 2, 3, 250, 251, 252]);
+  const videoBlob = new Blob([sampleBytes], { type: 'video/mp4' });
+  const exercises = [
+    {
+      id: 'ex-1',
+      name: 'Bulgarian Split Squat',
+      muscleIds: ['legs', 'glutes'],
+      notes: 'Control eccentric',
+      videoUrl: '',
+      hasLocalVideo: true,
+      thumbnailDataUrl: 'data:image/jpeg;base64,abc',
+      createdAt: '2026-12-17T00:00:00.000Z'
+    },
+    {
+      id: 'ex-2',
+      name: 'Plank',
+      muscleIds: ['core'],
+      notes: '',
+      videoUrl: '',
+      hasLocalVideo: false,
+      thumbnailDataUrl: '',
+      createdAt: '2026-12-17T00:00:01.000Z'
+    }
+  ];
+  const workouts = [
+    {
+      dateKey: '2026-12-17',
+      entries: [{ exerciseId: 'ex-1', sets: [{ id: 's1', weight: 20, reps: 10, note: '' }] }]
+    }
+  ];
+
+  const { zipUint8, filename, exerciseCount, videoCount, manifest } = await createFullBackupZip({
+    categories: DEFAULT_CATEGORIES,
+    exercises,
+    workouts,
+    settings: DEFAULT_SETTINGS,
+    videoRecords: [{ exerciseId: 'ex-1', blob: videoBlob, mimeType: 'video/mp4', size: sampleBytes.length }]
+  });
+
+  assert.match(filename, /^fitclips-backup-\d{4}-\d{2}-\d{2}\.zip$/);
+  assert.equal(exerciseCount, 2);
+  assert.equal(videoCount, 1);
+  assert.ok(manifest.exercises[0].videoFile.startsWith('videos/'));
+
+  const restored = await parseFullBackupZip(zipUint8);
+  assert.equal(restored.exercises.length, 2);
+  assert.equal(restored.exercises[0].hasLocalVideo, true);
+  assert.equal(restored.exercises[1].hasLocalVideo, false);
+  assert.equal(restored.workouts.length, 1);
+  assert.equal(restored.videoRecords.length, 1);
+  assert.equal(restored.videoRecords[0].exerciseId, 'ex-1');
+  assert.equal(restored.videoRecords[0].mimeType, 'video/mp4');
+  const restoredBytes = new Uint8Array(await restored.videoRecords[0].blob.arrayBuffer());
+  assert.deepEqual([...restoredBytes], [...sampleBytes]);
+});
+
 // 6. Static DOM ID & JS syntax verification
-test('All getElementById targets in js/app.js exist in index.html', () => {
+await test('All getElementById targets in js/app.js exist in index.html', () => {
   const html = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
   const appJs = fs.readFileSync(path.join(rootDir, 'js', 'app.js'), 'utf8');
   const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
@@ -270,8 +328,8 @@ test('All getElementById targets in js/app.js exist in index.html', () => {
   assert.deepEqual(missing, [], `Missing DOM IDs in index.html: ${missing.join(', ')}`);
 });
 
-test('All JS files pass Node syntax checks and PWA assets exist', () => {
-  const jsFiles = ['js/core.js', 'js/db.js', 'js/timer.js', 'js/app.js', 'sw.js'];
+await test('All JS files pass Node syntax checks and PWA assets exist', () => {
+  const jsFiles = ['js/core.js', 'js/db.js', 'js/timer.js', 'js/backup.js', 'js/vendor/fflate.js', 'js/app.js', 'sw.js'];
   for (const rel of jsFiles) {
     execFileSync(process.execPath, ['--check', path.join(rootDir, rel)]);
   }

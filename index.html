@@ -157,15 +157,23 @@
       <div class="card">
         <h2 class="card-title" style="margin-bottom: 6px;">Backup &amp; Restore</h2>
         <p style="font-size: 0.82rem; color: var(--text-muted); margin: 0 0 12px;">
-          Export your workout history, muscle categories, and exercise metadata as JSON. Uploaded video files stay stored locally on this device in IndexedDB for instant offline playback.
+          Export a Full Backup (.zip) with your workouts, exercises, and local video clips to share or restore on another device, or use lightweight JSON metadata only.
         </p>
-        <div class="row-gap">
-          <button id="btn-export-json" class="btn btn-secondary" type="button" style="flex: 1;">Export JSON</button>
+        <div class="row-gap" style="margin-bottom: 8px;">
+          <button id="btn-export-zip" class="btn btn-primary" type="button" style="flex: 1;">Export Full Backup (.zip)</button>
           <label class="btn btn-secondary" style="flex: 1; margin: 0;">
+            Import Full Backup (.zip)
+            <input id="input-import-zip" type="file" accept=".zip,application/zip,application/x-zip-compressed" style="display: none;">
+          </label>
+        </div>
+        <div class="row-gap">
+          <button id="btn-export-json" class="btn btn-secondary btn-sm" type="button" style="flex: 1;">Export JSON</button>
+          <label class="btn btn-secondary btn-sm" style="flex: 1; margin: 0;">
             Import JSON
             <input id="input-import-json" type="file" accept="application/json" style="display: none;">
           </label>
         </div>
+        <div id="backup-status" style="font-size: 0.8rem; color: var(--text-muted); margin-top: 10px; min-height: 1.2em;"></div>
       </div>
     </section>
 

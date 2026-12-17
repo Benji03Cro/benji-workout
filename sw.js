@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fitclips-v3';
+const CACHE_NAME = 'fitclips-v4';
 const ASSETS = [
   './',
   './index.html',
@@ -8,6 +8,8 @@ const ASSETS = [
   './js/core.js',
   './js/db.js',
   './js/timer.js',
+  './js/backup.js',
+  './js/vendor/fflate.js',
   './js/app.js',
   './assets/bipzatajmer.mp3.mp4'
 ];
