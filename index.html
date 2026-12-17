@@ -19,10 +19,16 @@
         <div class="brand-badge" aria-hidden="true">▶</div>
         <span>FitClips</span>
       </div>
-      <button id="timer-pill" class="timer-pill" type="button" aria-label="Open Rest Timer">
-        <span aria-hidden="true">⏱</span>
-        <span id="timer-pill-text">01:30</span>
-      </button>
+      <div class="timer-header-controls">
+        <button id="btn-timer-sound-pill" class="timer-sound-pill" type="button" aria-label="Toggle timer sound" aria-pressed="true" title="Sound On — click to mute">
+          <span id="timer-sound-pill-icon" aria-hidden="true">🔊</span>
+          <span id="timer-sound-pill-text">Sound On</span>
+        </button>
+        <button id="timer-pill" class="timer-pill" type="button" aria-label="Open Rest Timer">
+          <span aria-hidden="true">⏱</span>
+          <span id="timer-pill-text">01:30</span>
+        </button>
+      </div>
     </header>
 
     <!-- VIEW 1: WORKOUT LOG (FitNotes-style) -->
@@ -123,13 +129,6 @@
             <option value="120">2:00</option>
             <option value="180">3:00</option>
           </select>
-        </div>
-        <div class="toggle-row">
-          <div>
-            <div style="font-weight: 600;">Auto-start Rest Timer</div>
-            <div style="font-size: 0.8rem; color: var(--text-muted);">Start timer right after logging a set</div>
-          </div>
-          <input id="setting-auto-timer" type="checkbox" style="width: 20px; height: 20px; accent-color: var(--accent);">
         </div>
         <div class="toggle-row">
           <div>
@@ -314,11 +313,16 @@
         <div class="timer-progress-track">
           <div id="timer-progress-fill" class="timer-progress-fill" style="width: 100%;"></div>
         </div>
-        <div class="row-gap" style="justify-content: center; margin-bottom: 14px;">
+        <div class="row-gap" style="justify-content: center; margin-bottom: 10px;">
           <button id="btn-timer-minus" class="btn btn-secondary" type="button">-15s</button>
           <button id="btn-timer-toggle" class="btn btn-primary" type="button" style="min-width: 118px;">Start</button>
           <button id="btn-timer-plus" class="btn btn-secondary" type="button">+15s</button>
           <button id="btn-timer-reset" class="btn btn-secondary" type="button">Reset</button>
+        </div>
+        <div class="timer-sound-row">
+          <button id="btn-timer-sound" class="btn btn-secondary btn-sm timer-sound-btn" type="button" aria-pressed="true">
+            🔊 Sound On
+          </button>
         </div>
       </div>
       <div class="form-label">Quick Presets</div>

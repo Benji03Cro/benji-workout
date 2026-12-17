@@ -109,6 +109,54 @@ async function saveWorkout(workout) {
 }
 
 // Rest Timer
+const TIMER_SOUND_STORAGE_KEY = 'fitclips_timer_sound';
+
+function loadSavedSoundPreference(fallback = true) {
+  try {
+    const raw = localStorage.getItem(TIMER_SOUND_STORAGE_KEY);
+    if (raw === 'true' || raw === '1') return true;
+    if (raw === 'false' || raw === '0' || raw === 'muted') return false;
+  } catch {
+    // localStorage unavailable
+  }
+  return Boolean(fallback);
+}
+
+function persistSoundPreference(enabled) {
+  try {
+    localStorage.setItem(TIMER_SOUND_STORAGE_KEY, enabled ? 'true' : 'false');
+  } catch {
+    // localStorage unavailable
+  }
+}
+
+function syncSoundUI() {
+  const enabled = Boolean(state.settings?.soundEnabled);
+
+  const pillBtn = document.getElementById('btn-timer-sound-pill');
+  const pillIcon = document.getElementById('timer-sound-pill-icon');
+  const pillText = document.getElementById('timer-sound-pill-text');
+  if (pillBtn && pillIcon && pillText) {
+    pillBtn.classList.toggle('muted', !enabled);
+    pillBtn.setAttribute('aria-pressed', String(enabled));
+    pillBtn.setAttribute('title', enabled ? 'Sound On — click to mute' : 'Muted — click to turn sound on');
+    pillIcon.textContent = enabled ? '🔊' : '🔇';
+    pillText.textContent = enabled ? 'Sound On' : 'Mute';
+  }
+
+  const modalBtn = document.getElementById('btn-timer-sound');
+  if (modalBtn) {
+    modalBtn.classList.toggle('muted', !enabled);
+    modalBtn.setAttribute('aria-pressed', String(enabled));
+    modalBtn.textContent = enabled ? '🔊 Sound On' : '🔇 Mute';
+  }
+
+  const settingCheckbox = document.getElementById('setting-sound');
+  if (settingCheckbox) {
+    settingCheckbox.checked = enabled;
+  }
+}
+
 const timer = new RestTimer({
   getSettings: () => state.settings || { soundEnabled: true, vibrateEnabled: true },
   onTick: ({ running, remainingSeconds, progress }) => {
@@ -632,9 +680,8 @@ function renderCategoriesModal() {
 function renderSettingsView() {
   document.getElementById('setting-unit').value = state.settings.unit;
   document.getElementById('setting-default-rest').value = String(state.settings.defaultRestSeconds);
-  document.getElementById('setting-auto-timer').checked = Boolean(state.settings.autoStartTimer);
-  document.getElementById('setting-sound').checked = Boolean(state.settings.soundEnabled);
   document.getElementById('setting-vibrate').checked = Boolean(state.settings.vibrateEnabled);
+  syncSoundUI();
 
   const catMap = getCategoryMap();
   document.getElementById('settings-categories-preview').innerHTML = renderMuscleTagsHtml(
@@ -742,8 +789,20 @@ function bindEvents() {
   });
 
   // Timer pill & modal controls
+  const toggleTimerSound = async () => {
+    const next = !Boolean(state.settings?.soundEnabled);
+    if (next) timer.unlockAudio();
+    state.settings = { ...state.settings, soundEnabled: next };
+    persistSoundPreference(next);
+    syncSoundUI();
+    await saveSettings(state.settings);
+  };
+
+  document.getElementById('btn-timer-sound-pill').addEventListener('click', toggleTimerSound);
+  document.getElementById('btn-timer-sound').addEventListener('click', toggleTimerSound);
   document.getElementById('timer-pill').addEventListener('click', () => openModal('modal-timer'));
   document.getElementById('btn-timer-toggle').addEventListener('click', () => {
+    timer.unlockAudio();
     if (timer.running) timer.pause();
     else timer.resume();
   });
@@ -813,9 +872,6 @@ function bindEvents() {
 
       entry.sets.push({ id: createId('set'), weight, reps, note });
       await saveWorkout(workout);
-      if (state.settings.autoStartTimer) {
-        timer.start(state.settings.defaultRestSeconds);
-      }
       renderWorkoutView();
       return;
     }
@@ -1119,19 +1175,22 @@ function bindEvents() {
 
   // Settings Changes
   const updateSetting = async () => {
+    const soundEnabled = document.getElementById('setting-sound').checked;
+    if (soundEnabled) timer.unlockAudio();
     state.settings = {
       unit: document.getElementById('setting-unit').value,
       defaultRestSeconds: Number(document.getElementById('setting-default-rest').value),
-      autoStartTimer: document.getElementById('setting-auto-timer').checked,
-      soundEnabled: document.getElementById('setting-sound').checked,
+      soundEnabled,
       vibrateEnabled: document.getElementById('setting-vibrate').checked
     };
+    persistSoundPreference(soundEnabled);
+    syncSoundUI();
     await saveSettings(state.settings);
     if (!timer.running) timer.reset(state.settings.defaultRestSeconds);
     showToast('Preferences saved');
   };
 
-  ['setting-unit', 'setting-default-rest', 'setting-auto-timer', 'setting-sound', 'setting-vibrate'].forEach((id) => {
+  ['setting-unit', 'setting-default-rest', 'setting-sound', 'setting-vibrate'].forEach((id) => {
     document.getElementById(id).addEventListener('change', updateSetting);
   });
 
@@ -1170,6 +1229,7 @@ function bindEvents() {
       state.exercises = normalized.exercises;
       state.workouts = normalized.workouts;
       state.settings = normalized.settings;
+      persistSoundPreference(Boolean(state.settings.soundEnabled));
       renderSettingsView();
       showToast('Backup restored');
     } catch (err) {
@@ -1186,15 +1246,21 @@ async function init() {
   state.categories = data.categories;
   state.exercises = data.exercises;
   state.workouts = data.workouts;
-  state.settings = data.settings;
+  const soundEnabled = loadSavedSoundPreference(data.settings.soundEnabled);
+  state.settings = { ...data.settings, soundEnabled };
+  persistSoundPreference(soundEnabled);
 
   timer.reset(state.settings.defaultRestSeconds);
+  syncSoundUI();
   bindEvents();
   renderWorkoutView();
   renderSettingsView();
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    navigator.serviceWorker
+      .register('./sw.js')
+      .then((reg) => reg.update().catch(() => {}))
+      .catch(() => {});
   }
 }
 

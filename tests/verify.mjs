@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import {
   DEFAULT_CATEGORIES,
   DEFAULT_EXERCISES,
+  DEFAULT_SETTINGS,
   formatDateKey,
   parseDateKey,
   shiftDateKey,
@@ -23,6 +24,7 @@ import {
   parseVideoUrl,
   sanitizeBackupPayload
 } from '../js/core.js';
+import { RestTimer } from '../js/timer.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
@@ -151,6 +153,82 @@ test('Rest timer formatting and video URL detection work for Instagram, YouTube,
   assert.ok(yt?.embedUrl.includes('youtube.com/embed/dQw4w9WgXcQ'));
   assert.equal(parseVideoUrl('https://example.com/clip.mp4')?.type, 'direct');
   assert.equal(parseVideoUrl(''), null);
+});
+
+test('RestTimer unlocks Web Audio API, plays offline beeps when unmuted, and respects mute', () => {
+  let createdOscillators = 0;
+  let resumedCalls = 0;
+  let bufferStarted = 0;
+
+  class MockAudioContext {
+    constructor() {
+      this.state = 'suspended';
+      this.currentTime = 1.0;
+      this.destination = {};
+    }
+    resume() {
+      resumedCalls++;
+      this.state = 'running';
+      return Promise.resolve();
+    }
+    createBuffer() {
+      return {};
+    }
+    createBufferSource() {
+      return {
+        buffer: null,
+        connect() {},
+        start() {
+          bufferStarted++;
+        }
+      };
+    }
+    createOscillator() {
+      createdOscillators++;
+      return {
+        type: 'sine',
+        frequency: { setValueAtTime() {} },
+        connect() {},
+        start() {},
+        stop() {}
+      };
+    }
+    createGain() {
+      return {
+        gain: {
+          setValueAtTime() {},
+          exponentialRampToValueAtTime() {}
+        },
+        connect() {}
+      };
+    }
+  }
+
+  const prevWindow = globalThis.window;
+  globalThis.window = { AudioContext: MockAudioContext };
+  try {
+    let soundEnabled = true;
+    const timer = new RestTimer({
+      getSettings: () => ({ soundEnabled, vibrateEnabled: false }),
+      onTick: () => {},
+      onComplete: () => {}
+    });
+
+    timer.unlockAudio();
+    assert.ok(resumedCalls >= 1);
+    assert.equal(bufferStarted, 1);
+
+    timer.playFinishChime();
+    assert.equal(createdOscillators, 3);
+
+    soundEnabled = false;
+    timer.playFinishChime();
+    assert.equal(createdOscillators, 3);
+    assert.ok(!DEFAULT_SETTINGS.autoStartTimer);
+  } finally {
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+  }
 });
 
 // 5. Backup sanitization

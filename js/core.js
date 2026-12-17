@@ -59,7 +59,6 @@ export const DEFAULT_EXERCISES = [
 export const DEFAULT_SETTINGS = {
   unit: 'kg',
   defaultRestSeconds: 90,
-  autoStartTimer: true,
   soundEnabled: true,
   vibrateEnabled: true
 };

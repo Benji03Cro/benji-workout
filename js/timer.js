@@ -12,15 +12,27 @@ export class RestTimer {
     this.running = false;
     this._interval = null;
     this._audioCtx = null;
+    this._audioUnlocked = false;
   }
 
-  _ensureAudioUnlocked() {
+  unlockAudio() {
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
       if (!this._audioCtx) this._audioCtx = new AudioCtx();
-      if (this._audioCtx.state === 'suspended') {
-        this._audioCtx.resume().catch(() => {});
+      const ctx = this._audioCtx;
+      if (ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
+      if (!this._audioUnlocked) {
+        const buffer = ctx.createBuffer(1, 1, 22050);
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.connect(ctx.destination);
+        source.start(0);
+        if (ctx.state === 'running') {
+          this._audioUnlocked = true;
+        }
       }
     } catch {
       // AudioContext unavailable
@@ -29,36 +41,47 @@ export class RestTimer {
 
   playFinishChime() {
     const settings = this.getSettings();
-    if (settings.vibrateEnabled && navigator.vibrate) {
+    if (settings.vibrateEnabled && typeof navigator !== 'undefined' && navigator.vibrate) {
       navigator.vibrate([180, 90, 180, 90, 260]);
     }
     if (!settings.soundEnabled) return;
 
     try {
-      this._ensureAudioUnlocked();
-      if (!this._audioCtx) return;
-      const now = this._audioCtx.currentTime;
-      const freqs = [660, 880, 1100];
-      freqs.forEach((freq, idx) => {
-        const osc = this._audioCtx.createOscillator();
-        const gain = this._audioCtx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq, now + idx * 0.14);
-        gain.gain.setValueAtTime(0.001, now + idx * 0.14);
-        gain.gain.exponentialRampToValueAtTime(0.22, now + idx * 0.14 + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.22);
-        osc.connect(gain);
-        gain.connect(this._audioCtx.destination);
-        osc.start(now + idx * 0.14);
-        osc.stop(now + idx * 0.14 + 0.24);
-      });
+      this.unlockAudio();
+      const ctx = this._audioCtx;
+      if (!ctx) return;
+
+      const scheduleBeeps = () => {
+        const now = ctx.currentTime;
+        const freqs = [880, 880, 1175];
+        freqs.forEach((freq, idx) => {
+          const startAt = now + idx * 0.18;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, startAt);
+          gain.gain.setValueAtTime(0.001, startAt);
+          gain.gain.exponentialRampToValueAtTime(0.28, startAt + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.001, startAt + 0.14);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(startAt);
+          osc.stop(startAt + 0.15);
+        });
+      };
+
+      if (ctx.state === 'suspended') {
+        ctx.resume().then(scheduleBeeps).catch(() => {});
+      } else {
+        scheduleBeeps();
+      }
     } catch {
       // Ignore audio errors
     }
   }
 
   start(seconds = this.durationSeconds) {
-    this._ensureAudioUnlocked();
+    this.unlockAudio();
     const secs = Math.max(5, Math.round(seconds));
     this.durationSeconds = secs;
     this.remainingSeconds = secs;
@@ -70,7 +93,7 @@ export class RestTimer {
 
   resume() {
     if (this.running) return;
-    this._ensureAudioUnlocked();
+    this.unlockAudio();
     if (this.remainingSeconds <= 0) {
       this.start(this.durationSeconds);
       return;

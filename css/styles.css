@@ -90,6 +90,32 @@ button {
   font-size: 0.95rem;
 }
 
+.timer-header-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.timer-sound-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-weight: 600;
+  font-size: 0.8rem;
+  color: var(--text);
+  white-space: nowrap;
+  transition: border-color 0.2s, background 0.2s, color 0.2s;
+}
+
+.timer-sound-pill.muted {
+  color: var(--text-muted);
+  background: var(--surface);
+}
+
 .timer-pill {
   display: inline-flex;
   align-items: center;
@@ -826,6 +852,20 @@ button {
   height: 100%;
   background: var(--accent);
   transition: width 0.25s linear;
+}
+
+.timer-sound-row {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 4px;
+}
+
+.timer-sound-btn {
+  min-width: 132px;
+}
+
+.timer-sound-btn.muted {
+  color: var(--text-muted);
 }
 
 .preset-grid {
