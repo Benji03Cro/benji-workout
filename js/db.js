@@ -1,5 +1,11 @@
 // IndexedDB persistence layer for FitClips (supports large offline video blobs)
-import { DEFAULT_CATEGORIES, DEFAULT_EXERCISES, DEFAULT_SETTINGS } from './core.js';
+import {
+  DEFAULT_CATEGORIES,
+  DEFAULT_EXERCISES,
+  DEFAULT_SETTINGS,
+  normalizeExerciseSplits,
+  normalizeExerciseStyle
+} from './core.js';
 
 const DB_NAME = 'fitclips_db';
 const DB_VERSION = 1;
@@ -110,7 +116,12 @@ export async function initializeData() {
 
   return {
     categories: categories.length ? categories : DEFAULT_CATEGORIES,
-    exercises,
+    exercises: exercises.map((ex) => ({
+      ...ex,
+      muscleIds: Array.isArray(ex.muscleIds) ? ex.muscleIds : [],
+      splits: normalizeExerciseSplits(ex.splits),
+      style: normalizeExerciseStyle(ex.style)
+    })),
     workouts,
     settings: { ...DEFAULT_SETTINGS, ...(settingsRecord?.value || {}) }
   };

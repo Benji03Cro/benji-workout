@@ -56,6 +56,26 @@ export const DEFAULT_EXERCISES = [
   }
 ];
 
+export const EXERCISE_SPLITS = ['Push', 'Pull', 'Legs'];
+export const EXERCISE_STYLES = ['HANIK', 'KLASIK'];
+
+const SPLIT_CANONICAL_MAP = new Map(EXERCISE_SPLITS.map((s) => [s.toLowerCase(), s]));
+const STYLE_CANONICAL_MAP = new Map(EXERCISE_STYLES.map((s) => [s.toLowerCase(), s]));
+
+export function normalizeExerciseSplits(splits) {
+  if (!Array.isArray(splits)) return [];
+  const out = [];
+  for (const raw of splits) {
+    const canon = SPLIT_CANONICAL_MAP.get(String(raw || '').trim().toLowerCase());
+    if (canon && !out.includes(canon)) out.push(canon);
+  }
+  return out;
+}
+
+export function normalizeExerciseStyle(style) {
+  return STYLE_CANONICAL_MAP.get(String(style || '').trim().toLowerCase()) || '';
+}
+
 export const DEFAULT_SETTINGS = {
   unit: 'kg',
   defaultRestSeconds: 90,
@@ -130,18 +150,33 @@ export function getMonthGrid(year, monthIndex, todayKey = formatDateKey(new Date
 }
 
 /**
- * Filters exercises by text query and one or more muscle category IDs.
+ * Filters exercises by text query, muscle category IDs, movement splits (OR), and exercise styles (OR).
  * matchMode: 'any' (at least one selected muscle) or 'all' (every selected muscle).
  */
-export function filterExercises(exercises, { query = '', muscleIds = [], matchMode = 'any' } = {}) {
+export function filterExercises(
+  exercises,
+  { query = '', muscleIds = [], matchMode = 'any', splits = [], styles = [] } = {}
+) {
   const q = query.trim().toLowerCase();
   const activeMuscles = Array.isArray(muscleIds) ? muscleIds.filter(Boolean) : [];
+  const activeSplits = normalizeExerciseSplits(splits);
+  const activeStyles = Array.isArray(styles)
+    ? styles.map(normalizeExerciseStyle).filter(Boolean)
+    : [];
 
   return exercises
     .filter((ex) => {
       if (q) {
         const hay = `${ex.name} ${ex.notes || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
+      }
+      if (activeSplits.length > 0) {
+        const exSplits = normalizeExerciseSplits(ex.splits);
+        if (!activeSplits.some((s) => exSplits.includes(s))) return false;
+      }
+      if (activeStyles.length > 0) {
+        const exStyle = normalizeExerciseStyle(ex.style);
+        if (!activeStyles.includes(exStyle)) return false;
       }
       if (activeMuscles.length > 0) {
         const exMuscles = ex.muscleIds || [];
@@ -329,7 +364,14 @@ export function sanitizeBackupPayload(payload) {
     ? payload.categories.filter((c) => c && c.id && c.name)
     : DEFAULT_CATEGORIES;
   const exercises = Array.isArray(payload.exercises)
-    ? payload.exercises.filter((e) => e && e.id && e.name)
+    ? payload.exercises
+        .filter((e) => e && e.id && e.name)
+        .map((e) => ({
+          ...e,
+          muscleIds: Array.isArray(e.muscleIds) ? e.muscleIds : [],
+          splits: normalizeExerciseSplits(e.splits),
+          style: normalizeExerciseStyle(e.style)
+        }))
     : [];
   const workouts = Array.isArray(payload.workouts)
     ? payload.workouts.filter((w) => w && w.dateKey && Array.isArray(w.entries))

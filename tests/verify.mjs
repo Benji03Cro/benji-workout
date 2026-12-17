@@ -85,6 +85,32 @@ test('Multi-muscle filtering supports both ANY and ALL match modes', () => {
   assert.equal(queryFiltered[0].id, 'ex-kb-swing');
 });
 
+test('Split (Push/Pull/Legs) and Style (HANIK/KLASIK) filtering use OR logic and stay backwards compatible', () => {
+  const mixed = [
+    { id: '1', name: 'Bench Press', muscleIds: ['chest'], splits: ['Push'], style: 'KLASIK' },
+    { id: '2', name: 'Kettlebell Clean & Press', muscleIds: ['shoulders', 'full-body'], splits: ['Push', 'Pull'], style: 'HANIK' },
+    { id: '3', name: 'Barbell Squat', muscleIds: ['legs'], splits: ['Legs'], style: 'KLASIK' },
+    { id: '4', name: 'Legacy Plank', muscleIds: ['core'] } // missing splits & style
+  ];
+
+  // Empty split/style filters include all (including legacy exercise)
+  assert.equal(filterExercises(mixed, {}).length, 4);
+
+  // Single & multi split OR logic
+  assert.deepEqual(filterExercises(mixed, { splits: ['Push'] }).map((e) => e.id), ['1', '2']);
+  assert.deepEqual(filterExercises(mixed, { splits: ['Pull', 'Legs'] }).map((e) => e.id), ['3', '2']);
+
+  // Style OR logic
+  assert.deepEqual(filterExercises(mixed, { styles: ['HANIK'] }).map((e) => e.id), ['2']);
+  assert.deepEqual(filterExercises(mixed, { styles: ['HANIK', 'KLASIK'] }).map((e) => e.id), ['3', '1', '2']);
+
+  // Combined split + style + muscle
+  assert.deepEqual(
+    filterExercises(mixed, { splits: ['Push'], styles: ['KLASIK'], muscleIds: ['chest'] }).map((e) => e.id),
+    ['1']
+  );
+});
+
 // 3. History, previous session, PR detection & Day Summary
 test('Previous session, PR detection, and day summary compute accurately', () => {
   const workouts = [
@@ -258,6 +284,8 @@ test('Backup payload sanitization validates structure and falls back cleanly', (
   });
   assert.equal(clean.settings.unit, 'lb');
   assert.equal(clean.settings.defaultRestSeconds, 90);
+  assert.deepEqual(clean.exercises[0].splits, []);
+  assert.equal(clean.exercises[0].style, '');
   assert.throws(() => sanitizeBackupPayload(null));
 });
 
@@ -269,6 +297,8 @@ await test('Full Backup ZIP export and import round-trips exercises, logs, and v
       id: 'ex-1',
       name: 'Bulgarian Split Squat',
       muscleIds: ['legs', 'glutes'],
+      splits: ['Legs'],
+      style: 'HANIK',
       notes: 'Control eccentric',
       videoUrl: '',
       hasLocalVideo: true,
@@ -309,7 +339,11 @@ await test('Full Backup ZIP export and import round-trips exercises, logs, and v
   const restored = await parseFullBackupZip(zipUint8);
   assert.equal(restored.exercises.length, 2);
   assert.equal(restored.exercises[0].hasLocalVideo, true);
+  assert.deepEqual(restored.exercises[0].splits, ['Legs']);
+  assert.equal(restored.exercises[0].style, 'HANIK');
   assert.equal(restored.exercises[1].hasLocalVideo, false);
+  assert.deepEqual(restored.exercises[1].splits, []);
+  assert.equal(restored.exercises[1].style, '');
   assert.equal(restored.workouts.length, 1);
   assert.equal(restored.videoRecords.length, 1);
   assert.equal(restored.videoRecords[0].exerciseId, 'ex-1');

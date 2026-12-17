@@ -84,21 +84,32 @@
         <button id="btn-new-exercise" class="btn btn-primary" type="button">+ New</button>
       </div>
 
-      <div class="row-between">
-        <span style="font-size: 0.78rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em;">
-          Filter by Muscles
-        </span>
-        <div class="row-gap">
-          <button id="btn-muscle-match-mode" class="btn btn-secondary btn-sm" type="button" title="Toggle Any vs All selected muscles">
-            Match: Any
-          </button>
-          <button id="btn-open-categories" class="btn btn-secondary btn-sm" type="button">
-            Edit Muscles
+      <div class="filter-panel">
+        <div class="row-between" style="margin-bottom: 6px;">
+          <span class="filter-heading">Split &amp; Style</span>
+          <button id="btn-reset-library-filters" class="btn btn-secondary btn-sm" type="button" disabled>
+            Reset Filters
           </button>
         </div>
-      </div>
+        <div class="filter-subrow">
+          <div id="library-split-chips" class="chip-row compact"></div>
+          <div id="library-style-chips" class="chip-row compact"></div>
+        </div>
 
-      <div id="library-muscle-chips" class="chip-row"></div>
+        <div class="row-between" style="margin-top: 8px;">
+          <span class="filter-heading">Filter by Muscles</span>
+          <div class="row-gap">
+            <button id="btn-muscle-match-mode" class="btn btn-secondary btn-sm" type="button" title="Toggle Any vs All selected muscles">
+              Match: Any
+            </button>
+            <button id="btn-open-categories" class="btn btn-secondary btn-sm" type="button">
+              Edit Muscles
+            </button>
+          </div>
+        </div>
+
+        <div id="library-muscle-chips" class="chip-row" style="margin-bottom: 0;"></div>
+      </div>
       <div id="exercise-list"></div>
     </section>
 
@@ -211,7 +222,19 @@
         <input id="picker-search" class="input" type="search" placeholder="Search exercises..." style="flex: 1;">
         <button id="btn-picker-create" class="btn btn-primary btn-sm" type="button">+ New</button>
       </div>
-      <div id="picker-muscle-chips" class="chip-row"></div>
+      <div class="filter-panel compact">
+        <div class="row-between" style="margin-bottom: 4px;">
+          <span class="filter-heading">Split &amp; Style</span>
+          <button id="btn-reset-picker-filters" class="btn btn-secondary btn-sm" type="button" disabled>
+            Reset
+          </button>
+        </div>
+        <div class="filter-subrow">
+          <div id="picker-split-chips" class="chip-row compact"></div>
+          <div id="picker-style-chips" class="chip-row compact"></div>
+        </div>
+        <div id="picker-muscle-chips" class="chip-row" style="margin: 6px 0 0;"></div>
+      </div>
       <div id="picker-list"></div>
     </div>
   </div>
@@ -236,6 +259,19 @@
             <button id="btn-quick-add-cat" class="btn btn-secondary btn-sm" type="button">+ Category</button>
           </div>
           <div id="ex-muscle-selector" class="chip-row" style="margin-top: 0;"></div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" style="margin-bottom: 6px;">Movement / Split (optional, select one or more)</label>
+          <div id="ex-split-selector" class="chip-row" style="margin-top: 0;"></div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" style="margin-bottom: 4px;">Exercise Style (optional)</label>
+          <div style="font-size: 0.76rem; color: var(--text-muted); margin-bottom: 6px;">
+            HANIK (functional) or KLASIK (classic), or leave Unspecified
+          </div>
+          <div id="ex-style-selector" class="chip-row" style="margin-top: 0;"></div>
         </div>
 
         <div class="form-group">

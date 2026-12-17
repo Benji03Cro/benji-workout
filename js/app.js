@@ -1,4 +1,8 @@
 import {
+  EXERCISE_SPLITS,
+  EXERCISE_STYLES,
+  normalizeExerciseSplits,
+  normalizeExerciseStyle,
   createId,
   formatDateKey,
   parseDateKey,
@@ -46,9 +50,13 @@ const state = {
   calSelectedDateKey: formatDateKey(new Date()),
   libraryQuery: '',
   libraryMuscles: [],
+  librarySplits: [],
+  libraryStyles: [],
   libraryMatchMode: 'any',
   pickerQuery: '',
   pickerMuscles: [],
+  pickerSplits: [],
+  pickerStyles: [],
   expandedVideoExercises: new Set(),
   pendingVideoFile: null,
   pendingVideoCleared: false,
@@ -211,6 +219,25 @@ function renderMuscleTagsHtml(muscleIds, catMap) {
     .join('')}</div>`;
 }
 
+function renderExerciseMetaTagsHtml(exercise, catMap) {
+  const parts = [];
+  const style = normalizeExerciseStyle(exercise?.style);
+  if (style) {
+    parts.push(`<span class="style-badge style-badge-${style.toLowerCase()}">${escapeHtml(style)}</span>`);
+  }
+  for (const sp of normalizeExerciseSplits(exercise?.splits)) {
+    parts.push(`<span class="split-badge">${escapeHtml(sp)}</span>`);
+  }
+  for (const id of exercise?.muscleIds || []) {
+    const c = catMap.get(id);
+    if (!c) continue;
+    parts.push(
+      `<span class="muscle-tag"><span class="muscle-dot" style="background:${escapeHtml(c.color)}"></span>${escapeHtml(c.name)}</span>`
+    );
+  }
+  return parts.length ? `<div class="muscle-tags">${parts.join('')}</div>` : '';
+}
+
 // ===================== WORKOUT VIEW =====================
 async function renderWorkoutView() {
   revokeAllObjectUrls();
@@ -284,7 +311,7 @@ async function renderWorkoutView() {
           <div class="card-header">
             <div style="min-width: 0; flex: 1;">
               <h3 class="card-title">${escapeHtml(ex.name)}</h3>
-              ${renderMuscleTagsHtml(ex.muscleIds, catMap)}
+              ${renderExerciseMetaTagsHtml(ex, catMap)}
             </div>
             <div class="row-gap">
               ${
@@ -518,16 +545,57 @@ function renderMuscleFilterChips(containerId, selectedIds, dataAttr) {
     .join('');
 }
 
+function renderOptionChips(containerId, options, selectedValues, dataAttr) {
+  const container = document.getElementById(containerId);
+  container.innerHTML = options
+    .map((opt) => {
+      const value = typeof opt === 'string' ? opt : opt.value;
+      const label = typeof opt === 'string' ? opt : opt.label;
+      const selected = selectedValues.includes(value);
+      return `
+        <button type="button" class="chip ${selected ? 'selected' : ''}" ${dataAttr}="${escapeHtml(value)}">
+          ${escapeHtml(label)}
+        </button>
+      `;
+    })
+    .join('');
+}
+
+function toggleArrayValue(list, value) {
+  return list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
+}
+
+function hasActiveExerciseFilters({ query, muscleIds, splits, styles }) {
+  return Boolean(
+    (query && query.trim()) ||
+    (muscleIds && muscleIds.length > 0) ||
+    (splits && splits.length > 0) ||
+    (styles && styles.length > 0)
+  );
+}
+
 function renderExerciseLibrary() {
   document.getElementById('btn-muscle-match-mode').textContent =
     state.libraryMatchMode === 'all' ? 'Match: All' : 'Match: Any';
 
+  renderOptionChips('library-split-chips', EXERCISE_SPLITS, state.librarySplits, 'data-lib-split');
+  renderOptionChips('library-style-chips', EXERCISE_STYLES, state.libraryStyles, 'data-lib-style');
   renderMuscleFilterChips('library-muscle-chips', state.libraryMuscles, 'data-lib-muscle');
+
+  const resetBtn = document.getElementById('btn-reset-library-filters');
+  resetBtn.disabled = !hasActiveExerciseFilters({
+    query: state.libraryQuery,
+    muscleIds: state.libraryMuscles,
+    splits: state.librarySplits,
+    styles: state.libraryStyles
+  });
 
   const filtered = filterExercises(state.exercises, {
     query: state.libraryQuery,
     muscleIds: state.libraryMuscles,
-    matchMode: state.libraryMatchMode
+    matchMode: state.libraryMatchMode,
+    splits: state.librarySplits,
+    styles: state.libraryStyles
   });
 
   const catMap = getCategoryMap();
@@ -538,7 +606,7 @@ function renderExerciseLibrary() {
       <div class="empty-state">
         <div style="font-size: 2rem;">🎬</div>
         <h3>No matching exercises</h3>
-        <p style="font-size: 0.86rem; margin: 0;">Try clearing a muscle filter or tap "+ New" to add your screen recording.</p>
+        <p style="font-size: 0.86rem; margin: 0;">Try clearing filters or tap "+ New" to add your screen recording.</p>
       </div>
     `;
     return;
@@ -561,7 +629,7 @@ function renderExerciseLibrary() {
           <div class="exercise-meta">
             <div>
               <div class="card-title">${escapeHtml(ex.name)}</div>
-              ${renderMuscleTagsHtml(ex.muscleIds, catMap)}
+              ${renderExerciseMetaTagsHtml(ex, catMap)}
               ${ex.notes ? `<div class="cue-text" style="margin-top: 5px;">${escapeHtml(ex.notes)}</div>` : ''}
             </div>
             <div class="exercise-actions">
@@ -578,11 +646,24 @@ function renderExerciseLibrary() {
 
 // ===================== PICKER MODAL =====================
 function renderPickerModal() {
+  renderOptionChips('picker-split-chips', EXERCISE_SPLITS, state.pickerSplits, 'data-pick-split');
+  renderOptionChips('picker-style-chips', EXERCISE_STYLES, state.pickerStyles, 'data-pick-style');
   renderMuscleFilterChips('picker-muscle-chips', state.pickerMuscles, 'data-pick-muscle');
+
+  const resetBtn = document.getElementById('btn-reset-picker-filters');
+  resetBtn.disabled = !hasActiveExerciseFilters({
+    query: state.pickerQuery,
+    muscleIds: state.pickerMuscles,
+    splits: state.pickerSplits,
+    styles: state.pickerStyles
+  });
+
   const filtered = filterExercises(state.exercises, {
     query: state.pickerQuery,
     muscleIds: state.pickerMuscles,
-    matchMode: 'any'
+    matchMode: 'any',
+    splits: state.pickerSplits,
+    styles: state.pickerStyles
   });
 
   const catMap = getCategoryMap();
@@ -591,7 +672,7 @@ function renderPickerModal() {
   const alreadyAdded = new Set((currentWorkout?.entries || []).map((e) => e.exerciseId));
 
   if (!filtered.length) {
-    list.innerHTML = `<div class="empty-state" style="padding: 20px;">No exercises match. Tap "+ New" above to create one!</div>`;
+    list.innerHTML = `<div class="empty-state" style="padding: 20px;">No exercises match. Try clearing filters or tap "+ New" above!</div>`;
     return;
   }
 
@@ -604,7 +685,7 @@ function renderPickerModal() {
           <div class="row-between">
             <div style="min-width: 0; flex: 1;">
               <div style="font-weight: 700;">${escapeHtml(ex.name)} ${hasVideo ? '🎬' : ''}</div>
-              ${renderMuscleTagsHtml(ex.muscleIds, catMap)}
+              ${renderExerciseMetaTagsHtml(ex, catMap)}
             </div>
             <button class="btn ${added ? 'btn-secondary' : 'btn-primary'} btn-sm" data-pick-exercise="${escapeHtml(ex.id)}" type="button">
               ${added ? 'Added ✓' : '+ Add'}
@@ -644,6 +725,13 @@ function openExerciseModal(exerciseId = null, returnToPicker = false) {
   }
 
   renderExerciseMuscleSelector(ex ? ex.muscleIds || [] : []);
+  renderOptionChips('ex-split-selector', EXERCISE_SPLITS, normalizeExerciseSplits(ex?.splits), 'data-form-split');
+  renderOptionChips(
+    'ex-style-selector',
+    [{ value: '', label: 'Unspecified' }, ...EXERCISE_STYLES.map((s) => ({ value: s, label: s }))],
+    [normalizeExerciseStyle(ex?.style)],
+    'data-form-style'
+  );
   openModal('modal-exercise');
 }
 
@@ -843,6 +931,8 @@ function bindEvents() {
   document.getElementById('btn-add-workout-exercise').addEventListener('click', () => {
     state.pickerQuery = '';
     state.pickerMuscles = [];
+    state.pickerSplits = [];
+    state.pickerStyles = [];
     document.getElementById('picker-search').value = '';
     renderPickerModal();
     openModal('modal-picker');
@@ -982,12 +1072,30 @@ function bindEvents() {
     renderCategoriesModal();
     openModal('modal-categories');
   });
+  document.getElementById('library-split-chips').addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-lib-split]');
+    if (!chip) return;
+    state.librarySplits = toggleArrayValue(state.librarySplits, chip.dataset.libSplit);
+    renderExerciseLibrary();
+  });
+  document.getElementById('library-style-chips').addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-lib-style]');
+    if (!chip) return;
+    state.libraryStyles = toggleArrayValue(state.libraryStyles, chip.dataset.libStyle);
+    renderExerciseLibrary();
+  });
   document.getElementById('library-muscle-chips').addEventListener('click', (e) => {
     const chip = e.target.closest('[data-lib-muscle]');
     if (!chip) return;
-    const id = chip.dataset.libMuscle;
-    if (state.libraryMuscles.includes(id)) state.libraryMuscles = state.libraryMuscles.filter((m) => m !== id);
-    else state.libraryMuscles.push(id);
+    state.libraryMuscles = toggleArrayValue(state.libraryMuscles, chip.dataset.libMuscle);
+    renderExerciseLibrary();
+  });
+  document.getElementById('btn-reset-library-filters').addEventListener('click', () => {
+    state.libraryQuery = '';
+    state.libraryMuscles = [];
+    state.librarySplits = [];
+    state.libraryStyles = [];
+    document.getElementById('exercise-search').value = '';
     renderExerciseLibrary();
   });
   document.getElementById('exercise-list').addEventListener('click', async (e) => {
@@ -1018,12 +1126,30 @@ function bindEvents() {
     closeModal('modal-picker');
     openExerciseModal(null, true);
   });
+  document.getElementById('picker-split-chips').addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-pick-split]');
+    if (!chip) return;
+    state.pickerSplits = toggleArrayValue(state.pickerSplits, chip.dataset.pickSplit);
+    renderPickerModal();
+  });
+  document.getElementById('picker-style-chips').addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-pick-style]');
+    if (!chip) return;
+    state.pickerStyles = toggleArrayValue(state.pickerStyles, chip.dataset.pickStyle);
+    renderPickerModal();
+  });
   document.getElementById('picker-muscle-chips').addEventListener('click', (e) => {
     const chip = e.target.closest('[data-pick-muscle]');
     if (!chip) return;
-    const id = chip.dataset.pickMuscle;
-    if (state.pickerMuscles.includes(id)) state.pickerMuscles = state.pickerMuscles.filter((m) => m !== id);
-    else state.pickerMuscles.push(id);
+    state.pickerMuscles = toggleArrayValue(state.pickerMuscles, chip.dataset.pickMuscle);
+    renderPickerModal();
+  });
+  document.getElementById('btn-reset-picker-filters').addEventListener('click', () => {
+    state.pickerQuery = '';
+    state.pickerMuscles = [];
+    state.pickerSplits = [];
+    state.pickerStyles = [];
+    document.getElementById('picker-search').value = '';
     renderPickerModal();
   });
   document.getElementById('picker-list').addEventListener('click', async (e) => {
@@ -1040,6 +1166,21 @@ function bindEvents() {
     const chip = e.target.closest('[data-form-muscle]');
     if (!chip) return;
     chip.classList.toggle('selected');
+  });
+  document.getElementById('ex-split-selector').addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-form-split]');
+    if (!chip) return;
+    chip.classList.toggle('selected');
+  });
+  document.getElementById('ex-style-selector').addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-form-style]');
+    if (!chip) return;
+    const value = chip.dataset.formStyle || '';
+    const wasSelected = chip.classList.contains('selected');
+    const nextValue = wasSelected && value !== '' ? '' : value;
+    document.querySelectorAll('#ex-style-selector [data-form-style]').forEach((btn) => {
+      btn.classList.toggle('selected', (btn.dataset.formStyle || '') === nextValue);
+    });
   });
   document.getElementById('btn-quick-add-cat').addEventListener('click', () => {
     renderCategoriesModal();
@@ -1073,6 +1214,11 @@ function bindEvents() {
     const muscleIds = [...document.querySelectorAll('#ex-muscle-selector .chip.selected')].map(
       (c) => c.dataset.formMuscle
     );
+    const splits = normalizeExerciseSplits(
+      [...document.querySelectorAll('#ex-split-selector .chip.selected')].map((c) => c.dataset.formSplit)
+    );
+    const selectedStyleChip = document.querySelector('#ex-style-selector .chip.selected');
+    const style = normalizeExerciseStyle(selectedStyleChip?.dataset.formStyle || '');
     const videoUrl = document.getElementById('ex-video-url').value.trim();
     const notes = document.getElementById('ex-notes').value.trim();
 
@@ -1096,6 +1242,8 @@ function bindEvents() {
       id,
       name,
       muscleIds,
+      splits,
+      style,
       notes,
       videoUrl,
       hasLocalVideo,
