@@ -42,9 +42,12 @@
         <button id="btn-next-day" class="date-nav-btn" type="button" aria-label="Next day">›</button>
       </div>
 
-      <div class="row-between" style="margin-bottom: 12px;">
+      <div class="row-gap" style="margin-bottom: 12px;">
         <button id="btn-add-workout-exercise" class="btn btn-primary" type="button" style="flex: 1;">
           + Add Exercise
+        </button>
+        <button id="btn-open-recommender" class="btn btn-secondary" type="button">
+          ✨ Suggest 3
         </button>
         <button id="btn-jump-today" class="btn btn-secondary" type="button" style="display: none;">
           Today
@@ -69,6 +72,8 @@
 
       <div id="cal-stats" class="stats-strip"></div>
 
+      <div id="cal-legend" class="cal-legend"></div>
+
       <div class="cal-weekdays">
         <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
       </div>
@@ -86,29 +91,29 @@
 
       <div class="filter-panel">
         <div class="row-between" style="margin-bottom: 6px;">
-          <span class="filter-heading">Split &amp; Style</span>
-          <button id="btn-reset-library-filters" class="btn btn-secondary btn-sm" type="button" disabled>
-            Reset Filters
-          </button>
+          <span class="filter-heading">Splits (Push / Pull / Legs)</span>
+          <div class="row-gap">
+            <button id="btn-lib-split-mode" class="btn btn-secondary btn-sm" type="button" title="Toggle Any (OR) vs All (AND) selected splits">
+              Match: Any
+            </button>
+            <button id="btn-reset-library-filters" class="btn btn-secondary btn-sm" type="button" disabled>
+              Reset Filters
+            </button>
+          </div>
         </div>
         <div class="filter-subrow">
           <div id="library-split-chips" class="chip-row compact"></div>
           <div id="library-style-chips" class="chip-row compact"></div>
         </div>
 
-        <div class="row-between" style="margin-top: 8px;">
-          <span class="filter-heading">Filter by Muscles</span>
-          <div class="row-gap">
-            <button id="btn-muscle-match-mode" class="btn btn-secondary btn-sm" type="button" title="Toggle Any vs All selected muscles">
-              Match: Any
-            </button>
-            <button id="btn-open-categories" class="btn btn-secondary btn-sm" type="button">
-              Edit Muscles
-            </button>
-          </div>
+        <div class="row-between" style="margin-top: 10px;">
+          <span class="filter-heading">Equipment (Optional)</span>
+          <button id="btn-open-equipment" class="btn btn-secondary btn-sm" type="button">
+            Manage Equipment
+          </button>
         </div>
 
-        <div id="library-muscle-chips" class="chip-row" style="margin-bottom: 0;"></div>
+        <div id="library-equipment-chips" class="chip-row" style="margin-bottom: 0;"></div>
       </div>
       <div id="exercise-list"></div>
     </section>
@@ -144,7 +149,7 @@
         <div class="toggle-row">
           <div>
             <div style="font-weight: 600;">Timer Sound Chime</div>
-            <div style="font-size: 0.8rem; color: var(--text-muted);">Play chime when rest ends</div>
+            <div style="font-size: 0.8rem; color: var(--text-muted);">Play sound when rest ends</div>
           </div>
           <input id="setting-sound" type="checkbox" style="width: 20px; height: 20px; accent-color: var(--accent);">
         </div>
@@ -155,20 +160,30 @@
           </div>
           <input id="setting-vibrate" type="checkbox" style="width: 20px; height: 20px; accent-color: var(--accent);">
         </div>
+        <div class="toggle-row">
+          <div>
+            <div style="font-weight: 600;">Background Notifications</div>
+            <div style="font-size: 0.8rem; color: var(--text-muted);">Show alert if app is backgrounded</div>
+          </div>
+          <div class="row-gap">
+            <button id="btn-settings-notify-perm" class="btn btn-secondary btn-sm" type="button">Enable</button>
+            <input id="setting-notify-enabled" type="checkbox" style="width: 20px; height: 20px; accent-color: var(--accent);">
+          </div>
+        </div>
       </div>
 
       <div class="card">
         <div class="row-between" style="margin-bottom: 10px;">
-          <h2 class="card-title">Muscle Categories</h2>
-          <button id="btn-settings-categories" class="btn btn-secondary btn-sm" type="button">Manage</button>
+          <h2 class="card-title">Custom Equipment Tags</h2>
+          <button id="btn-settings-equipment" class="btn btn-secondary btn-sm" type="button">Manage</button>
         </div>
-        <div id="settings-categories-preview" class="muscle-tags"></div>
+        <div id="settings-equipment-preview" class="muscle-tags"></div>
       </div>
 
       <div class="card">
         <h2 class="card-title" style="margin-bottom: 6px;">Backup &amp; Restore</h2>
         <p style="font-size: 0.82rem; color: var(--text-muted); margin: 0 0 12px;">
-          Export a Full Backup (.zip) with your workouts, exercises, and local video clips to share or restore on another device, or use lightweight JSON metadata only.
+          Export a Full Backup (.zip) with your workouts, exercises, equipment tags, and local video clips to share or restore on another device, or use lightweight JSON metadata only.
         </p>
         <div class="row-gap" style="margin-bottom: 8px;">
           <button id="btn-export-zip" class="btn btn-primary" type="button" style="flex: 1;">Export Full Backup (.zip)</button>
@@ -225,21 +240,63 @@
       <div class="filter-panel compact">
         <div class="row-between" style="margin-bottom: 4px;">
           <span class="filter-heading">Split &amp; Style</span>
-          <button id="btn-reset-picker-filters" class="btn btn-secondary btn-sm" type="button" disabled>
-            Reset
-          </button>
+          <div class="row-gap">
+            <button id="btn-picker-split-mode" class="btn btn-secondary btn-sm" type="button" title="Toggle Any vs All splits">
+              Match: Any
+            </button>
+            <button id="btn-reset-picker-filters" class="btn btn-secondary btn-sm" type="button" disabled>
+              Reset
+            </button>
+          </div>
         </div>
         <div class="filter-subrow">
           <div id="picker-split-chips" class="chip-row compact"></div>
           <div id="picker-style-chips" class="chip-row compact"></div>
         </div>
-        <div id="picker-muscle-chips" class="chip-row" style="margin: 6px 0 0;"></div>
+        <div id="picker-equipment-chips" class="chip-row" style="margin: 6px 0 0;"></div>
       </div>
       <div id="picker-list"></div>
     </div>
   </div>
 
-  <!-- MODAL: Create / Edit Exercise (with Video Upload + URL + Multi-Muscle Selector) -->
+  <!-- MODAL: Recommended Exercises Generator (3 Items) -->
+  <div id="modal-recommend" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="recommend-title">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h3 id="recommend-title" class="modal-title">Suggested Exercises (3)</h3>
+        <button class="btn-icon" data-close-modal="modal-recommend" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="row-gap" style="margin-bottom: 10px;">
+        <button id="btn-rec-mode-smart" class="btn btn-primary btn-sm" type="button" style="flex: 1;">Smart Random</button>
+        <button id="btn-rec-mode-split" class="btn btn-secondary btn-sm" type="button" style="flex: 1;">By Split</button>
+        <button id="btn-rec-shuffle" class="btn btn-secondary btn-sm" type="button">🔀 Shuffle</button>
+      </div>
+      <div id="rec-split-controls" class="filter-panel compact" style="display: none;">
+        <div class="row-between" style="margin-bottom: 6px;">
+          <span class="filter-heading">Choose Split(s)</span>
+          <button id="btn-rec-split-mode" class="btn btn-secondary btn-sm" type="button">Match: Any</button>
+        </div>
+        <div id="rec-split-chips" class="chip-row compact"></div>
+      </div>
+      <div id="rec-list"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: Exercise Alternatives -->
+  <div id="modal-alternatives" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="alternatives-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h3 id="alternatives-modal-title" class="modal-title">Alternative Exercises</h3>
+        <button class="btn-icon" data-close-modal="modal-alternatives" type="button" aria-label="Close">✕</button>
+      </div>
+      <p style="font-size: 0.8rem; color: var(--text-muted); margin: 0 0 10px;">
+        Each alternative tracks its own workout history and PRs separately.
+      </p>
+      <div id="alternatives-list"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: Create / Edit Exercise -->
   <div id="modal-exercise" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="exercise-modal-title">
     <div class="modal-sheet">
       <div class="modal-head">
@@ -254,15 +311,7 @@
         </div>
 
         <div class="form-group">
-          <div class="row-between" style="margin-bottom: 6px;">
-            <label class="form-label" style="margin: 0;">Muscle Groups (select all involved)</label>
-            <button id="btn-quick-add-cat" class="btn btn-secondary btn-sm" type="button">+ Category</button>
-          </div>
-          <div id="ex-muscle-selector" class="chip-row" style="margin-top: 0;"></div>
-        </div>
-
-        <div class="form-group">
-          <label class="form-label" style="margin-bottom: 6px;">Movement / Split (optional, select one or more)</label>
+          <label class="form-label" style="margin-bottom: 6px;">Split / Movement (single or multiple)</label>
           <div id="ex-split-selector" class="chip-row" style="margin-top: 0;"></div>
         </div>
 
@@ -275,15 +324,63 @@
         </div>
 
         <div class="form-group">
-          <label class="form-label">Screen Recording / Video Clip (stored offline on device)</label>
-          <div class="row-gap">
+          <div class="row-between" style="margin-bottom: 6px;">
+            <label class="form-label" style="margin: 0;">Equipment / Machine (optional)</label>
+            <button id="btn-quick-add-eq" class="btn btn-secondary btn-sm" type="button">+ Equipment</button>
+          </div>
+          <div id="ex-equipment-selector" class="chip-row" style="margin-top: 0;"></div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" style="margin-bottom: 6px;">Alternative Exercises (optional)</label>
+          <input id="ex-alt-search" class="input" type="search" placeholder="Filter exercises to link..." style="margin-bottom: 6px; padding: 7px 10px; font-size: 0.84rem;">
+          <div id="ex-alternatives-selector" class="alt-selector-list"></div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Video Clip (stored offline on device)</label>
+          <div class="row-gap" style="flex-wrap: wrap;">
             <label class="btn btn-secondary" style="flex: 1; margin: 0;">
-              📹 Pick Video from Phone
+              📹 Pick Video
               <input id="ex-video-file" type="file" accept="video/*" style="display: none;">
+            </label>
+            <label class="btn btn-secondary" style="flex: 1; margin: 0;">
+              🎥 Record Video
+              <input id="ex-video-camera" type="file" accept="video/*" capture="environment" style="display: none;">
             </label>
             <button id="btn-clear-video" class="btn btn-danger btn-sm" type="button" style="display: none;">Remove</button>
           </div>
           <div id="ex-video-status" style="font-size: 0.78rem; color: var(--text-muted); margin-top: 6px;"></div>
+        </div>
+
+        <div id="ex-video-loop-editor" class="video-loop-editor" style="display: none;">
+          <div class="video-preview-box" style="margin-top: 0;">
+            <video id="ex-preview-video" controls playsinline muted></video>
+          </div>
+          <div class="video-scrub-row">
+            <input id="ex-video-scrub" class="range-slider" type="range" min="0" max="100" step="0.1" value="0" aria-label="Scrub video">
+            <span id="ex-video-time-readout" class="video-time-readout">0.0s / 0.0s</span>
+          </div>
+          <div class="video-loop-grid">
+            <div>
+              <label class="form-label" for="ex-video-start">Loop Start (s)</label>
+              <div class="row-gap">
+                <input id="ex-video-start" class="input" type="number" min="0" step="0.1" placeholder="0.0">
+                <button id="btn-set-video-start" class="btn btn-secondary btn-sm" type="button">Set</button>
+              </div>
+            </div>
+            <div>
+              <label class="form-label" for="ex-video-end">Loop End (s)</label>
+              <div class="row-gap">
+                <input id="ex-video-end" class="input" type="number" min="0" step="0.1" placeholder="End">
+                <button id="btn-set-video-end" class="btn btn-secondary btn-sm" type="button">Set</button>
+              </div>
+            </div>
+          </div>
+          <div class="row-between" style="margin-top: 8px;">
+            <span style="font-size: 0.74rem; color: var(--text-muted);">Loops playback between Start and End without altering file.</span>
+            <button id="btn-clear-video-loop" class="btn btn-secondary btn-sm" type="button">Clear Loop</button>
+          </div>
         </div>
 
         <div class="form-group">
@@ -329,19 +426,18 @@
     </div>
   </div>
 
-  <!-- MODAL: Manage Muscle Categories -->
-  <div id="modal-categories" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="cat-modal-title">
+  <!-- MODAL: Manage Custom Equipment -->
+  <div id="modal-equipment" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="eq-modal-title">
     <div class="modal-sheet">
       <div class="modal-head">
-        <h3 id="cat-modal-title" class="modal-title">Muscle Categories</h3>
-        <button class="btn-icon" data-close-modal="modal-categories" type="button" aria-label="Close">✕</button>
+        <h3 id="eq-modal-title" class="modal-title">Custom Equipment</h3>
+        <button class="btn-icon" data-close-modal="modal-equipment" type="button" aria-label="Close">✕</button>
       </div>
-      <form id="form-category" class="row-gap" style="margin-bottom: 14px;">
-        <input id="cat-color" type="color" value="#22c55e" style="width: 44px; height: 42px; padding: 3px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg);">
-        <input id="cat-name" class="input" type="text" required placeholder="New muscle (e.g., Forearms, Hamstrings)" style="flex: 1;">
+      <form id="form-equipment" class="row-gap" style="margin-bottom: 14px;">
+        <input id="eq-name" class="input" type="text" required placeholder="New equipment (e.g., Kettlebell, TRX, Landmine)" style="flex: 1;">
         <button class="btn btn-primary" type="submit">Add</button>
       </form>
-      <div id="categories-list"></div>
+      <div id="equipment-list"></div>
     </div>
   </div>
 
@@ -369,7 +465,24 @@
           </button>
         </div>
       </div>
-      <div class="form-label">Quick Presets</div>
+
+      <div class="timer-extra-controls">
+        <div class="timer-gain-row">
+          <label class="form-label" for="timer-gain-slider" style="margin: 0;">Volume Boost (0.5x – 3.0x)</label>
+          <span id="timer-gain-value" class="timer-gain-badge">1.00×</span>
+        </div>
+        <input id="timer-gain-slider" class="range-slider" type="range" min="0.5" max="3.0" step="0.25" value="1">
+
+        <div style="margin-top: 10px;">
+          <div class="row-between" style="margin-bottom: 6px;">
+            <label class="form-label" for="timer-notify-msg" style="margin: 0;">Background Alert Text</label>
+            <button id="btn-timer-notify-perm" class="btn btn-secondary btn-sm" type="button">Enable Alerts</button>
+          </div>
+          <input id="timer-notify-msg" class="input" type="text" maxlength="120" placeholder="Rest finished — next set!">
+        </div>
+      </div>
+
+      <div class="form-label" style="margin-top: 12px;">Quick Presets</div>
       <div class="preset-grid">
         <button class="btn btn-secondary" data-timer-preset="30" type="button">0:30</button>
         <button class="btn btn-secondary" data-timer-preset="45" type="button">0:45</button>

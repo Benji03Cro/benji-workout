@@ -1,5 +1,14 @@
 // Pure business logic for FitClips (DOM-free for easy testing & portability)
 
+export const EXERCISE_SPLITS = ['Push', 'Pull', 'Legs'];
+export const SPLIT_COLORS = {
+  Push: '#fb7185',
+  Pull: '#38bdf8',
+  Legs: '#22c55e'
+};
+export const EXERCISE_STYLES = ['HANIK', 'KLASIK'];
+
+// Kept for backward compatibility when importing older backups
 export const DEFAULT_CATEGORIES = [
   { id: 'legs', name: 'Legs', color: '#38bdf8' },
   { id: 'glutes', name: 'Glutes', color: '#f472b6' },
@@ -13,13 +22,25 @@ export const DEFAULT_CATEGORIES = [
   { id: 'conditioning', name: 'Conditioning', color: '#ef4444' }
 ];
 
+export const DEFAULT_EQUIPMENT = [
+  { id: 'eq-kettlebell', name: 'Kettlebell' },
+  { id: 'eq-barbell', name: 'Barbell' },
+  { id: 'eq-dumbbell', name: 'Dumbbell' },
+  { id: 'eq-cable', name: 'Cable Machine' }
+];
+
 export const DEFAULT_EXERCISES = [
   {
     id: 'ex-turkish-getup',
     name: 'Turkish Get-Up',
-    muscleIds: ['full-body', 'shoulders', 'core', 'glutes'],
+    splits: ['Push', 'Pull'],
+    style: 'HANIK',
+    equipmentIds: ['eq-kettlebell'],
+    alternativeIds: [],
     notes: 'Keep eyes on the bell, lock elbow, move slowly through each transition.',
     videoUrl: '',
+    videoStart: null,
+    videoEnd: null,
     hasLocalVideo: false,
     thumbnailDataUrl: '',
     createdAt: '2026-01-01T00:00:00.000Z'
@@ -27,9 +48,14 @@ export const DEFAULT_EXERCISES = [
   {
     id: 'ex-bulgarian-split-squat',
     name: 'Bulgarian Split Squat',
-    muscleIds: ['legs', 'glutes', 'core'],
+    splits: ['Legs'],
+    style: 'KLASIK',
+    equipmentIds: ['eq-dumbbell'],
+    alternativeIds: [],
     notes: 'Slight forward torso lean for glute bias; control the eccentric 3s.',
     videoUrl: '',
+    videoStart: null,
+    videoEnd: null,
     hasLocalVideo: false,
     thumbnailDataUrl: '',
     createdAt: '2026-01-01T00:00:01.000Z'
@@ -37,9 +63,14 @@ export const DEFAULT_EXERCISES = [
   {
     id: 'ex-kb-swing',
     name: 'Kettlebell Swing',
-    muscleIds: ['glutes', 'back', 'core', 'conditioning'],
+    splits: ['Pull', 'Legs'],
+    style: 'HANIK',
+    equipmentIds: ['eq-kettlebell'],
+    alternativeIds: [],
     notes: 'Explosive hip hinge, not a squat. Snap hips and brace abs at top.',
     videoUrl: '',
+    videoStart: null,
+    videoEnd: null,
     hasLocalVideo: false,
     thumbnailDataUrl: '',
     createdAt: '2026-01-01T00:00:02.000Z'
@@ -47,17 +78,19 @@ export const DEFAULT_EXERCISES = [
   {
     id: 'ex-copenhagen-plank',
     name: 'Copenhagen Plank',
-    muscleIds: ['core', 'legs', 'glutes'],
+    splits: ['Legs'],
+    style: 'HANIK',
+    equipmentIds: [],
+    alternativeIds: [],
     notes: 'Stack hips, press top inner thigh into bench, keep body straight.',
     videoUrl: '',
+    videoStart: null,
+    videoEnd: null,
     hasLocalVideo: false,
     thumbnailDataUrl: '',
     createdAt: '2026-01-01T00:00:03.000Z'
   }
 ];
-
-export const EXERCISE_SPLITS = ['Push', 'Pull', 'Legs'];
-export const EXERCISE_STYLES = ['HANIK', 'KLASIK'];
 
 const SPLIT_CANONICAL_MAP = new Map(EXERCISE_SPLITS.map((s) => [s.toLowerCase(), s]));
 const STYLE_CANONICAL_MAP = new Map(EXERCISE_STYLES.map((s) => [s.toLowerCase(), s]));
@@ -69,18 +102,62 @@ export function normalizeExerciseSplits(splits) {
     const canon = SPLIT_CANONICAL_MAP.get(String(raw || '').trim().toLowerCase());
     if (canon && !out.includes(canon)) out.push(canon);
   }
-  return out;
+  return EXERCISE_SPLITS.filter((s) => out.includes(s));
 }
 
 export function normalizeExerciseStyle(style) {
   return STYLE_CANONICAL_MAP.get(String(style || '').trim().toLowerCase()) || '';
 }
 
+export function normalizeIdList(ids, excludeId = null) {
+  if (!Array.isArray(ids)) return [];
+  const out = [];
+  for (const raw of ids) {
+    const id = String(raw || '').trim();
+    if (!id || (excludeId && id === excludeId) || out.includes(id)) continue;
+    out.push(id);
+  }
+  return out;
+}
+
+export function normalizeVideoLoop(videoStart, videoEnd) {
+  const startRaw = videoStart === '' || videoStart === null || videoStart === undefined ? null : Number(videoStart);
+  const endRaw = videoEnd === '' || videoEnd === null || videoEnd === undefined ? null : Number(videoEnd);
+  const start = Number.isFinite(startRaw) && startRaw >= 0 ? Math.round(startRaw * 10) / 10 : null;
+  let end = Number.isFinite(endRaw) && endRaw > 0 ? Math.round(endRaw * 10) / 10 : null;
+  if (end !== null && start !== null && end <= start) {
+    end = null;
+  }
+  return { videoStart: start, videoEnd: end };
+}
+
+export function normalizeExerciseRecord(ex) {
+  const { videoStart, videoEnd } = normalizeVideoLoop(ex?.videoStart, ex?.videoEnd);
+  return {
+    ...ex,
+    splits: normalizeExerciseSplits(ex?.splits),
+    style: normalizeExerciseStyle(ex?.style),
+    equipmentIds: normalizeIdList(ex?.equipmentIds),
+    alternativeIds: normalizeIdList(ex?.alternativeIds, ex?.id),
+    videoStart,
+    videoEnd
+  };
+}
+
+export function clampTimerGain(gain) {
+  const num = Number(gain);
+  if (!Number.isFinite(num)) return 1.0;
+  return Math.min(3.0, Math.max(0.5, Math.round(num * 100) / 100));
+}
+
 export const DEFAULT_SETTINGS = {
   unit: 'kg',
   defaultRestSeconds: 90,
   soundEnabled: true,
-  vibrateEnabled: true
+  vibrateEnabled: true,
+  timerGain: 1.0,
+  timerNotifyEnabled: true,
+  timerNotifyMessage: 'Rest finished — next set!'
 };
 
 export function createId(prefix = 'id') {
@@ -150,19 +227,25 @@ export function getMonthGrid(year, monthIndex, todayKey = formatDateKey(new Date
 }
 
 /**
- * Filters exercises by text query, muscle category IDs, movement splits (OR), and exercise styles (OR).
- * matchMode: 'any' (at least one selected muscle) or 'all' (every selected muscle).
+ * Filters exercises by text query, movement splits (Any=OR / All=AND),
+ * exercise styles (OR), and custom equipment tags (OR).
  */
 export function filterExercises(
   exercises,
-  { query = '', muscleIds = [], matchMode = 'any', splits = [], styles = [] } = {}
+  {
+    query = '',
+    splits = [],
+    splitMatchMode = 'any',
+    styles = [],
+    equipmentIds = []
+  } = {}
 ) {
   const q = query.trim().toLowerCase();
-  const activeMuscles = Array.isArray(muscleIds) ? muscleIds.filter(Boolean) : [];
   const activeSplits = normalizeExerciseSplits(splits);
   const activeStyles = Array.isArray(styles)
     ? styles.map(normalizeExerciseStyle).filter(Boolean)
     : [];
+  const activeEquipment = normalizeIdList(equipmentIds);
 
   return exercises
     .filter((ex) => {
@@ -172,18 +255,19 @@ export function filterExercises(
       }
       if (activeSplits.length > 0) {
         const exSplits = normalizeExerciseSplits(ex.splits);
-        if (!activeSplits.some((s) => exSplits.includes(s))) return false;
+        if (splitMatchMode === 'all') {
+          if (!activeSplits.every((s) => exSplits.includes(s))) return false;
+        } else if (!activeSplits.some((s) => exSplits.includes(s))) {
+          return false;
+        }
       }
       if (activeStyles.length > 0) {
         const exStyle = normalizeExerciseStyle(ex.style);
         if (!activeStyles.includes(exStyle)) return false;
       }
-      if (activeMuscles.length > 0) {
-        const exMuscles = ex.muscleIds || [];
-        if (matchMode === 'all') {
-          return activeMuscles.every((id) => exMuscles.includes(id));
-        }
-        return activeMuscles.some((id) => exMuscles.includes(id));
+      if (activeEquipment.length > 0) {
+        const exEquipment = normalizeIdList(ex.equipmentIds);
+        if (!activeEquipment.some((id) => exEquipment.includes(id))) return false;
       }
       return true;
     })
@@ -266,16 +350,24 @@ export function isSetPR(set, workouts, exerciseId) {
 }
 
 /**
- * Summarizes a workout day for calendar dots & daily summary cards.
+ * Summarizes a workout day for calendar split indicators & daily summary cards.
+ * Uses only Push / Pull / Legs colors (no special colors for HANIK or KLASIK).
  */
-export function getDaySummary(workout, exercisesById, categoriesById) {
+export function getDaySummary(workout, exercisesById) {
   if (!workout || !Array.isArray(workout.entries) || workout.entries.length === 0) {
-    return { exerciseCount: 0, setCount: 0, totalVolume: 0, muscleCategories: [] };
+    return {
+      exerciseCount: 0,
+      setCount: 0,
+      totalVolume: 0,
+      splits: [],
+      splitItems: [],
+      splitLabel: ''
+    };
   }
 
   let setCount = 0;
   let totalVolume = 0;
-  const muscleIdSet = new Set();
+  const splitSet = new Set();
   let activeExerciseCount = 0;
 
   for (const entry of workout.entries) {
@@ -286,21 +378,115 @@ export function getDaySummary(workout, exercisesById, categoriesById) {
       totalVolume += (Number(s.weight) || 0) * (Number(s.reps) || 0);
     }
     const ex = exercisesById.get(entry.exerciseId);
-    if (ex && Array.isArray(ex.muscleIds)) {
-      for (const mId of ex.muscleIds) muscleIdSet.add(mId);
+    if (ex) {
+      for (const sp of normalizeExerciseSplits(ex.splits)) {
+        splitSet.add(sp);
+      }
     }
   }
 
-  const muscleCategories = [...muscleIdSet]
-    .map((id) => categoriesById.get(id))
-    .filter(Boolean);
+  const splits = EXERCISE_SPLITS.filter((sp) => splitSet.has(sp));
+  const splitItems = splits.map((sp) => ({
+    id: sp,
+    name: sp,
+    color: SPLIT_COLORS[sp]
+  }));
 
   return {
     exerciseCount: activeExerciseCount || workout.entries.length,
     setCount,
     totalVolume: Math.round(totalVolume * 10) / 10,
-    muscleCategories
+    splits,
+    splitItems,
+    splitLabel: splits.join(' + ')
   };
+}
+
+/**
+ * Maps each exerciseId to its most recent logged dateKey across workouts.
+ */
+export function getExerciseLastLoggedDates(workouts) {
+  const map = new Map();
+  for (const w of workouts || []) {
+    if (!w || !w.dateKey) continue;
+    for (const entry of w.entries || []) {
+      const hasSets = Array.isArray(entry.sets) && entry.sets.length > 0;
+      if (!hasSets && entry.exerciseId == null) continue;
+      const prev = map.get(entry.exerciseId);
+      if (!prev || w.dateKey > prev) {
+        map.set(entry.exerciseId, w.dateKey);
+      }
+    }
+  }
+  return map;
+}
+
+function getRecencyWeight(lastDateKey, todayKey) {
+  if (!lastDateKey) return 6; // Never logged -> strongest bias
+  const diffMs = parseDateKey(todayKey).getTime() - parseDateKey(lastDateKey).getTime();
+  const days = Math.max(0, Math.round(diffMs / 86400000));
+  if (days >= 14) return 5;
+  if (days >= 7) return 3.5;
+  if (days >= 3) return 2;
+  if (days >= 1) return 1.2;
+  return 0.4; // Logged today -> lowest priority, still possible when pool is small
+}
+
+function weightedPickSubset(pool, lastLoggedMap, todayKey, count, rng) {
+  const remaining = [...pool];
+  const picked = [];
+  while (remaining.length > 0 && picked.length < count) {
+    const weights = remaining.map((ex) => getRecencyWeight(lastLoggedMap.get(ex.id), todayKey));
+    const total = weights.reduce((acc, w) => acc + w, 0);
+    let target = (typeof rng === 'function' ? rng() : Math.random()) * total;
+    let chosenIdx = remaining.length - 1;
+    for (let i = 0; i < remaining.length; i++) {
+      target -= weights[i];
+      if (target <= 0) {
+        chosenIdx = i;
+        break;
+      }
+    }
+    picked.push(remaining.splice(chosenIdx, 1)[0]);
+  }
+  return picked;
+}
+
+/**
+ * Generates up to `count` (default 3) offline exercise recommendations.
+ * - mode 'smart': soft rotation bias toward exercises not logged recently.
+ * - mode 'split': filters by chosen split(s) respecting `splitMatchMode` ('any' | 'all'),
+ *   then applies soft recency bias.
+ */
+export function recommendExercises({
+  exercises = [],
+  workouts = [],
+  mode = 'smart',
+  splits = [],
+  splitMatchMode = 'any',
+  excludeIds = [],
+  count = 3,
+  todayKey = formatDateKey(new Date()),
+  rng = Math.random
+} = {}) {
+  const basePool =
+    mode === 'split'
+      ? filterExercises(exercises, { splits, splitMatchMode })
+      : [...exercises];
+
+  if (basePool.length === 0) return [];
+
+  const lastLoggedMap = getExerciseLastLoggedDates(workouts);
+  const excludeSet = new Set(Array.isArray(excludeIds) ? excludeIds : []);
+  const freshPool = basePool.filter((ex) => !excludeSet.has(ex.id));
+
+  const picked = weightedPickSubset(freshPool, lastLoggedMap, todayKey, count, rng);
+  if (picked.length < count && freshPool.length < basePool.length) {
+    const pickedIds = new Set(picked.map((e) => e.id));
+    const fallbackPool = basePool.filter((ex) => !pickedIds.has(ex.id));
+    picked.push(...weightedPickSubset(fallbackPool, lastLoggedMap, todayKey, count - picked.length, rng));
+  }
+  return picked;
 }
 
 export function formatTimer(totalSeconds) {
@@ -356,6 +542,21 @@ export function parseVideoUrl(rawUrl) {
   return { type: 'link', url: href };
 }
 
+export function sanitizeEquipmentList(equipment) {
+  if (!Array.isArray(equipment)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of equipment) {
+    if (!item || !item.id || !item.name) continue;
+    const id = String(item.id).trim();
+    const name = String(item.name).trim();
+    if (!id || !name || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, name });
+  }
+  return out;
+}
+
 export function sanitizeBackupPayload(payload) {
   if (!payload || typeof payload !== 'object') {
     throw new Error('Invalid backup file format.');
@@ -363,20 +564,25 @@ export function sanitizeBackupPayload(payload) {
   const categories = Array.isArray(payload.categories) && payload.categories.length > 0
     ? payload.categories.filter((c) => c && c.id && c.name)
     : DEFAULT_CATEGORIES;
+  const equipment = Array.isArray(payload.equipment)
+    ? sanitizeEquipmentList(payload.equipment)
+    : [];
   const exercises = Array.isArray(payload.exercises)
     ? payload.exercises
         .filter((e) => e && e.id && e.name)
-        .map((e) => ({
-          ...e,
-          muscleIds: Array.isArray(e.muscleIds) ? e.muscleIds : [],
-          splits: normalizeExerciseSplits(e.splits),
-          style: normalizeExerciseStyle(e.style)
-        }))
+        .map((e) => normalizeExerciseRecord(e))
     : [];
   const workouts = Array.isArray(payload.workouts)
     ? payload.workouts.filter((w) => w && w.dateKey && Array.isArray(w.entries))
     : [];
-  const settings = { ...DEFAULT_SETTINGS, ...(payload.settings || {}) };
+  const mergedSettings = { ...DEFAULT_SETTINGS, ...(payload.settings || {}) };
+  const settings = {
+    ...mergedSettings,
+    timerGain: clampTimerGain(mergedSettings.timerGain),
+    timerNotifyEnabled: Boolean(mergedSettings.timerNotifyEnabled ?? true),
+    timerNotifyMessage: String(mergedSettings.timerNotifyMessage || DEFAULT_SETTINGS.timerNotifyMessage).trim() ||
+      DEFAULT_SETTINGS.timerNotifyMessage
+  };
 
-  return { categories, exercises, workouts, settings };
+  return { categories, equipment, exercises, workouts, settings };
 }

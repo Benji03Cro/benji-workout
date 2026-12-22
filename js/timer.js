@@ -1,11 +1,13 @@
-// Gym Rest Timer with timestamp accuracy, audio file playback + Web Audio fallback, and haptic vibration
+// Gym Rest Timer with timestamp accuracy, Gain+Limiter Web Audio playback, and background sync
+import { clampTimerGain } from './core.js';
 
 const DEFAULT_FINISH_SOUND_URL = './assets/bipzatajmer.mp3.mp4';
 
 export class RestTimer {
-  constructor({ onTick, onComplete, getSettings, soundUrl = DEFAULT_FINISH_SOUND_URL }) {
+  constructor({ onTick, onComplete, onStateChange, getSettings, soundUrl = DEFAULT_FINISH_SOUND_URL }) {
     this.onTick = onTick;
     this.onComplete = onComplete;
+    this.onStateChange = onStateChange;
     this.getSettings = getSettings;
     this.soundUrl = soundUrl;
 
@@ -20,6 +22,30 @@ export class RestTimer {
     this._bufferLoadPromise = null;
     this._audioEl = null;
     this._elUnlocked = false;
+  }
+
+  _getGainValue() {
+    const settings = this.getSettings ? this.getSettings() : {};
+    return clampTimerGain(settings?.timerGain);
+  }
+
+  _createOutputChain(ctx) {
+    const gainNode = ctx.createGain();
+    gainNode.gain.value = this._getGainValue();
+
+    if (typeof ctx.createDynamicsCompressor === 'function') {
+      const compressor = ctx.createDynamicsCompressor();
+      if (compressor.threshold) compressor.threshold.value = -3;
+      if (compressor.knee) compressor.knee.value = 6;
+      if (compressor.ratio) compressor.ratio.value = 12;
+      if (compressor.attack) compressor.attack.value = 0.003;
+      if (compressor.release) compressor.release.value = 0.15;
+      gainNode.connect(compressor);
+      compressor.connect(ctx.destination);
+    } else {
+      gainNode.connect(ctx.destination);
+    }
+    return gainNode;
   }
 
   _decodeAudioData(ctx, arrayBuffer) {
@@ -126,7 +152,8 @@ export class RestTimer {
       const startSource = () => {
         const source = ctx.createBufferSource();
         source.buffer = buffer;
-        source.connect(ctx.destination);
+        const output = this._createOutputChain(ctx);
+        source.connect(output);
         source.start(0);
       };
 
@@ -150,6 +177,7 @@ export class RestTimer {
       }
       const el = this._audioEl;
       el.muted = false;
+      el.volume = Math.min(1, Math.max(0.1, this._getGainValue()));
       el.currentTime = 0;
       const playPromise = el.play();
       if (playPromise && typeof playPromise.catch === 'function') {
@@ -169,18 +197,19 @@ export class RestTimer {
 
       const scheduleBeeps = () => {
         const now = ctx.currentTime;
+        const output = this._createOutputChain(ctx);
         const freqs = [880, 880, 1175];
         freqs.forEach((freq, idx) => {
           const startAt = now + idx * 0.18;
           const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
+          const envGain = ctx.createGain();
           osc.type = 'sine';
           osc.frequency.setValueAtTime(freq, startAt);
-          gain.gain.setValueAtTime(0.001, startAt);
-          gain.gain.exponentialRampToValueAtTime(0.28, startAt + 0.015);
-          gain.gain.exponentialRampToValueAtTime(0.001, startAt + 0.14);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
+          envGain.gain.setValueAtTime(0.001, startAt);
+          envGain.gain.exponentialRampToValueAtTime(0.28, startAt + 0.015);
+          envGain.gain.exponentialRampToValueAtTime(0.001, startAt + 0.14);
+          osc.connect(envGain);
+          envGain.connect(output);
           osc.start(startAt);
           osc.stop(startAt + 0.15);
         });
@@ -197,7 +226,7 @@ export class RestTimer {
   }
 
   playFinishChime() {
-    const settings = this.getSettings();
+    const settings = this.getSettings ? this.getSettings() : {};
     if (settings.vibrateEnabled && typeof navigator !== 'undefined' && navigator.vibrate) {
       navigator.vibrate([180, 90, 180, 90, 260]);
     }
@@ -221,6 +250,7 @@ export class RestTimer {
     this.running = true;
     this._startLoop();
     this._emit();
+    this._emitStateChange();
   }
 
   resume() {
@@ -234,6 +264,7 @@ export class RestTimer {
     this.running = true;
     this._startLoop();
     this._emit();
+    this._emitStateChange();
   }
 
   pause() {
@@ -243,6 +274,7 @@ export class RestTimer {
     this.endTimestamp = null;
     this._stopLoop();
     this._emit();
+    this._emitStateChange();
   }
 
   reset(seconds = this.durationSeconds) {
@@ -252,6 +284,7 @@ export class RestTimer {
     this.durationSeconds = Math.max(5, Math.round(seconds));
     this.remainingSeconds = this.durationSeconds;
     this._emit();
+    this._emitStateChange();
   }
 
   adjust(deltaSeconds) {
@@ -260,6 +293,7 @@ export class RestTimer {
       this.endTimestamp = Date.now() + nextRemaining * 1000;
       this.remainingSeconds = nextRemaining;
       this.durationSeconds = Math.max(this.durationSeconds, nextRemaining);
+      this._emitStateChange();
     } else {
       const next = Math.max(5, this.remainingSeconds + deltaSeconds);
       this.remainingSeconds = next;
@@ -268,24 +302,26 @@ export class RestTimer {
     this._emit();
   }
 
+  syncFromClock() {
+    if (!this.running || !this.endTimestamp) return;
+    const left = Math.ceil((this.endTimestamp - Date.now()) / 1000);
+    if (left <= 0) {
+      this.remainingSeconds = 0;
+      this.running = false;
+      this.endTimestamp = null;
+      this._stopLoop();
+      this._emit();
+      this.playFinishChime();
+      if (this.onComplete) this.onComplete();
+    } else if (left !== this.remainingSeconds) {
+      this.remainingSeconds = left;
+      this._emit();
+    }
+  }
+
   _startLoop() {
     this._stopLoop();
-    this._interval = setInterval(() => {
-      if (!this.running || !this.endTimestamp) return;
-      const left = Math.ceil((this.endTimestamp - Date.now()) / 1000);
-      if (left <= 0) {
-        this.remainingSeconds = 0;
-        this.running = false;
-        this.endTimestamp = null;
-        this._stopLoop();
-        this._emit();
-        this.playFinishChime();
-        if (this.onComplete) this.onComplete();
-      } else if (left !== this.remainingSeconds) {
-        this.remainingSeconds = left;
-        this._emit();
-      }
-    }, 200);
+    this._interval = setInterval(() => this.syncFromClock(), 200);
   }
 
   _stopLoop() {
@@ -307,6 +343,16 @@ export class RestTimer {
         remainingSeconds: this.remainingSeconds,
         durationSeconds: this.durationSeconds,
         progress: this.getProgress()
+      });
+    }
+  }
+
+  _emitStateChange() {
+    if (this.onStateChange) {
+      this.onStateChange({
+        running: this.running,
+        endTimestamp: this.endTimestamp,
+        remainingSeconds: this.remainingSeconds
       });
     }
   }

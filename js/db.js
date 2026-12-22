@@ -1,14 +1,15 @@
 // IndexedDB persistence layer for FitClips (supports large offline video blobs)
 import {
   DEFAULT_CATEGORIES,
+  DEFAULT_EQUIPMENT,
   DEFAULT_EXERCISES,
   DEFAULT_SETTINGS,
-  normalizeExerciseSplits,
-  normalizeExerciseStyle
+  normalizeExerciseRecord,
+  sanitizeEquipmentList
 } from './core.js';
 
 const DB_NAME = 'fitclips_db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 let dbPromise = null;
 
@@ -21,6 +22,9 @@ export function openDB() {
       const db = event.target.result;
       if (!db.objectStoreNames.contains('categories')) {
         db.createObjectStore('categories', { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains('equipment')) {
+        db.createObjectStore('equipment', { keyPath: 'id' });
       }
       if (!db.objectStoreNames.contains('exercises')) {
         db.createObjectStore('exercises', { keyPath: 'id' });
@@ -102,13 +106,25 @@ export async function initializeData() {
   const seeded = await getByKey('meta', 'seeded');
   if (!seeded) {
     await clearAndBulkPut('categories', DEFAULT_CATEGORIES);
+    await clearAndBulkPut('equipment', DEFAULT_EQUIPMENT);
     await clearAndBulkPut('exercises', DEFAULT_EXERCISES);
     await putItem('meta', { key: 'settings', value: DEFAULT_SETTINGS });
     await putItem('meta', { key: 'seeded', value: true });
+    await putItem('meta', { key: 'equipmentSeeded', value: true });
+  } else {
+    const eqSeeded = await getByKey('meta', 'equipmentSeeded');
+    if (!eqSeeded) {
+      const existingEq = await getAll('equipment');
+      if (!existingEq.length) {
+        await clearAndBulkPut('equipment', DEFAULT_EQUIPMENT);
+      }
+      await putItem('meta', { key: 'equipmentSeeded', value: true });
+    }
   }
 
-  const [categories, exercises, workouts, settingsRecord] = await Promise.all([
+  const [categories, equipment, exercises, workouts, settingsRecord] = await Promise.all([
     getAll('categories'),
+    getAll('equipment'),
     getAll('exercises'),
     getAll('workouts'),
     getByKey('meta', 'settings')
@@ -116,12 +132,8 @@ export async function initializeData() {
 
   return {
     categories: categories.length ? categories : DEFAULT_CATEGORIES,
-    exercises: exercises.map((ex) => ({
-      ...ex,
-      muscleIds: Array.isArray(ex.muscleIds) ? ex.muscleIds : [],
-      splits: normalizeExerciseSplits(ex.splits),
-      style: normalizeExerciseStyle(ex.style)
-    })),
+    equipment: sanitizeEquipmentList(equipment),
+    exercises: exercises.map((ex) => normalizeExerciseRecord(ex)),
     workouts,
     settings: { ...DEFAULT_SETTINGS, ...(settingsRecord?.value || {}) }
   };

@@ -65,7 +65,8 @@ async function toUint8Array(input) {
  * into a single offline .zip archive with backup.json + videos/*.
  */
 export async function createFullBackupZip({
-  categories,
+  categories = [],
+  equipment = [],
   exercises,
   workouts,
   settings,
@@ -118,9 +119,10 @@ export async function createFullBackupZip({
 
   const manifest = {
     app: 'FitClips',
-    version: 2,
+    version: 3,
     exportedAt,
     categories,
+    equipment,
     exercises: exportedExercises,
     workouts,
     settings
@@ -228,6 +230,7 @@ export async function parseFullBackupZip(zipInput) {
 
   return {
     categories: normalized.categories,
+    equipment: normalized.equipment,
     exercises: preparedExercises,
     workouts: normalized.workouts,
     settings: normalized.settings,

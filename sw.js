@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fitclips-v5';
+const CACHE_NAME = 'fitclips-v6';
 const ASSETS = [
   './',
   './index.html',
@@ -13,6 +13,15 @@ const ASSETS = [
   './js/app.js',
   './assets/bipzatajmer.mp3.mp4'
 ];
+
+let pendingTimerTimeout = null;
+
+function clearScheduledTimerNotification() {
+  if (pendingTimerTimeout) {
+    clearTimeout(pendingTimerTimeout);
+    pendingTimerTimeout = null;
+  }
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -30,6 +39,53 @@ self.addEventListener('activate', (event) => {
     )
   );
   self.clients.claim();
+});
+
+self.addEventListener('message', (event) => {
+  const data = event.data || {};
+  if (data.type === 'CANCEL_TIMER_NOTIFICATION') {
+    clearScheduledTimerNotification();
+    return;
+  }
+
+  if (data.type === 'SCHEDULE_TIMER_NOTIFICATION') {
+    clearScheduledTimerNotification();
+    const endTimestamp = Number(data.endTimestamp) || 0;
+    const delayMs = endTimestamp - Date.now();
+    if (delayMs <= 0) return;
+
+    const title = String(data.title || 'FitClips Rest Timer');
+    const body = String(data.body || 'Rest finished — next set!');
+
+    pendingTimerTimeout = setTimeout(() => {
+      pendingTimerTimeout = null;
+      self.registration.showNotification(title, {
+        body,
+        icon: './icon.svg',
+        badge: './icon.svg',
+        tag: 'fitclips-rest-timer',
+        renotify: true,
+        vibrate: [180, 90, 180, 90, 260]
+      }).catch(() => {});
+    }, delayMs);
+  }
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        if ('focus' in client) {
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow('./index.html');
+      }
+      return undefined;
+    })
+  );
 });
 
 self.addEventListener('fetch', (event) => {

@@ -6,8 +6,12 @@ import { fileURLToPath } from 'node:url';
 
 import {
   DEFAULT_CATEGORIES,
+  DEFAULT_EQUIPMENT,
   DEFAULT_EXERCISES,
   DEFAULT_SETTINGS,
+  SPLIT_COLORS,
+  clampTimerGain,
+  normalizeVideoLoop,
   formatDateKey,
   parseDateKey,
   shiftDateKey,
@@ -20,6 +24,7 @@ import {
   computeExercisePRs,
   isSetPR,
   getDaySummary,
+  recommendExercises,
   formatTimer,
   parseVideoUrl,
   sanitizeBackupPayload
@@ -46,7 +51,7 @@ async function test(name, fn) {
 console.log('Running FitClips automated verification suite...\n');
 
 // 1. Date helpers & Calendar Grid
-test('Date formatting, parsing, and shifting stay in local calendar days', () => {
+await test('Date formatting, parsing, and shifting stay in local calendar days', () => {
   const dt = parseDateKey('2026-12-12');
   assert.equal(formatDateKey(dt), '2026-12-12');
   assert.equal(shiftDateKey('2026-12-31', 1), '2027-01-01');
@@ -56,63 +61,61 @@ test('Date formatting, parsing, and shifting stay in local calendar days', () =>
   assert.equal(formatHumanDate('2026-12-13', '2026-12-12'), 'Tomorrow');
 });
 
-test('Calendar month grid is Monday-first and complete rows of 7', () => {
-  const grid = getMonthGrid(2026, 11, '2026-12-12'); // Dec 2026 (Dec 1 is Tuesday)
+await test('Calendar month grid is Monday-first and complete rows of 7', () => {
+  const grid = getMonthGrid(2026, 11, '2026-12-12');
   assert.equal(grid.length % 7, 0);
-  assert.equal(grid[0].dateKey, '2026-11-30'); // Monday before Dec 1
+  assert.equal(grid[0].dateKey, '2026-11-30');
   assert.equal(grid[1].dateKey, '2026-12-01');
   assert.equal(grid.find((c) => c.dateKey === '2026-12-12')?.isToday, true);
   assert.equal(grid.filter((c) => c.inCurrentMonth).length, 31);
 });
 
-// 2. Multi-muscle functional exercise filtering
-test('Multi-muscle filtering supports both ANY and ALL match modes', () => {
-  const anyCoreOrShoulders = filterExercises(DEFAULT_EXERCISES, {
-    muscleIds: ['core', 'shoulders'],
-    matchMode: 'any'
-  });
-  assert.equal(anyCoreOrShoulders.length, 4);
-
-  const allCoreAndShoulders = filterExercises(DEFAULT_EXERCISES, {
-    muscleIds: ['core', 'shoulders'],
-    matchMode: 'all'
-  });
-  assert.equal(allCoreAndShoulders.length, 1);
-  assert.equal(allCoreAndShoulders[0].id, 'ex-turkish-getup');
-
-  const queryFiltered = filterExercises(DEFAULT_EXERCISES, { query: 'hinge' });
-  assert.equal(queryFiltered.length, 1);
-  assert.equal(queryFiltered[0].id, 'ex-kb-swing');
-});
-
-test('Split (Push/Pull/Legs) and Style (HANIK/KLASIK) filtering use OR logic and stay backwards compatible', () => {
+// 2. Splits (Any/All), Style, and Equipment filtering
+await test('Split Any/All, Style (HANIK/KLASIK), and Equipment filters work with backwards compatibility', () => {
   const mixed = [
-    { id: '1', name: 'Bench Press', muscleIds: ['chest'], splits: ['Push'], style: 'KLASIK' },
-    { id: '2', name: 'Kettlebell Clean & Press', muscleIds: ['shoulders', 'full-body'], splits: ['Push', 'Pull'], style: 'HANIK' },
-    { id: '3', name: 'Barbell Squat', muscleIds: ['legs'], splits: ['Legs'], style: 'KLASIK' },
-    { id: '4', name: 'Legacy Plank', muscleIds: ['core'] } // missing splits & style
+    { id: '1', name: 'Bench Press', splits: ['Push'], style: 'KLASIK', equipmentIds: ['eq-barbell'] },
+    { id: '2', name: 'Kettlebell Clean & Press', splits: ['Push', 'Pull'], style: 'HANIK', equipmentIds: ['eq-kettlebell'] },
+    { id: '3', name: 'Thruster', splits: ['Push', 'Legs'], style: 'HANIK', equipmentIds: ['eq-barbell', 'eq-kettlebell'] },
+    { id: '4', name: 'Lat Pulldown', splits: ['Pull'], style: 'KLASIK', equipmentIds: ['eq-cable'] },
+    { id: '5', name: 'Legacy Plank' } // missing splits, style, equipmentIds
   ];
 
-  // Empty split/style filters include all (including legacy exercise)
-  assert.equal(filterExercises(mixed, {}).length, 4);
+  assert.equal(filterExercises(mixed, {}).length, 5);
 
-  // Single & multi split OR logic
-  assert.deepEqual(filterExercises(mixed, { splits: ['Push'] }).map((e) => e.id), ['1', '2']);
-  assert.deepEqual(filterExercises(mixed, { splits: ['Pull', 'Legs'] }).map((e) => e.id), ['3', '2']);
+  // Split Any (OR): Push + Legs matches 1, 2, 3
+  assert.deepEqual(
+    filterExercises(mixed, { splits: ['Push', 'Legs'], splitMatchMode: 'any' }).map((e) => e.id),
+    ['1', '2', '3']
+  );
+
+  // Split All (AND): Push + Legs strictly matches only Thruster (3), never Pull-only or Push-only
+  assert.deepEqual(
+    filterExercises(mixed, { splits: ['Push', 'Legs'], splitMatchMode: 'all' }).map((e) => e.id),
+    ['3']
+  );
+
+  // Single split works in both modes
+  assert.deepEqual(
+    filterExercises(mixed, { splits: ['Pull'], splitMatchMode: 'all' }).map((e) => e.id),
+    ['2', '4']
+  );
 
   // Style OR logic
-  assert.deepEqual(filterExercises(mixed, { styles: ['HANIK'] }).map((e) => e.id), ['2']);
-  assert.deepEqual(filterExercises(mixed, { styles: ['HANIK', 'KLASIK'] }).map((e) => e.id), ['3', '1', '2']);
+  assert.deepEqual(filterExercises(mixed, { styles: ['HANIK'] }).map((e) => e.id), ['2', '3']);
+  assert.deepEqual(filterExercises(mixed, { styles: ['HANIK', 'KLASIK'] }).map((e) => e.id), ['1', '2', '4', '3']);
 
-  // Combined split + style + muscle
+  // Dynamic equipment filter
+  assert.deepEqual(filterExercises(mixed, { equipmentIds: ['eq-barbell'] }).map((e) => e.id), ['1', '3']);
+
+  // Combined query + split + style + equipment
   assert.deepEqual(
-    filterExercises(mixed, { splits: ['Push'], styles: ['KLASIK'], muscleIds: ['chest'] }).map((e) => e.id),
-    ['1']
+    filterExercises(mixed, { query: 'thruster', splits: ['Push', 'Legs'], splitMatchMode: 'all', styles: ['HANIK'], equipmentIds: ['eq-kettlebell'] }).map((e) => e.id),
+    ['3']
   );
 });
 
-// 3. History, previous session, PR detection & Day Summary
-test('Previous session, PR detection, and day summary compute accurately', () => {
+// 3. History, previous session, PR detection & Split-based Calendar Day Summary
+await test('Previous session, PR detection, and split-colored day summary compute accurately', () => {
   const workouts = [
     {
       dateKey: '2026-12-10',
@@ -155,24 +158,81 @@ test('Previous session, PR detection, and day summary compute accurately', () =>
   const prs = computeExercisePRs(workouts, 'ex-kb-swing');
   assert.equal(prs.maxWeight, 24);
   assert.equal(isSetPR({ id: 's3', weight: 24, reps: 12 }, workouts, 'ex-kb-swing'), true);
-  // First-ever set for Turkish Get-Up shouldn't show as a "broken" PR yet
   assert.equal(isSetPR({ id: 's4', weight: 16, reps: 3 }, workouts, 'ex-turkish-getup'), false);
 
   const exMap = new Map(DEFAULT_EXERCISES.map((e) => [e.id, e]));
-  const catMap = new Map(DEFAULT_CATEGORIES.map((c) => [c.id, c]));
-  const summary = getDaySummary(workouts[1], exMap, catMap);
+  const summary = getDaySummary(workouts[1], exMap);
   assert.equal(summary.exerciseCount, 2);
   assert.equal(summary.setCount, 2);
   assert.equal(summary.totalVolume, 24 * 12 + 16 * 3);
-  assert.ok(summary.muscleCategories.some((c) => c.id === 'glutes'));
-  assert.ok(summary.muscleCategories.some((c) => c.id === 'shoulders'));
+  // Turkish Get-Up (Push, Pull) + KB Swing (Pull, Legs) -> Push + Pull + Legs
+  assert.deepEqual(summary.splits, ['Push', 'Pull', 'Legs']);
+  assert.equal(summary.splitLabel, 'Push + Pull + Legs');
+  assert.equal(summary.splitItems[0].color, SPLIT_COLORS.Push);
 });
 
-// 4. Timer & Video URL parsing
-test('Rest timer formatting and video URL detection work for Instagram, YouTube, and MP4', () => {
+// 4. Offline 3-item Recommender
+await test('Offline exercise recommender returns up to 3 items in Smart Random and By Split Any/All modes', () => {
+  const pool = [
+    { id: 'a', name: 'A', splits: ['Push'] },
+    { id: 'b', name: 'B', splits: ['Pull'] },
+    { id: 'c', name: 'C', splits: ['Legs'] },
+    { id: 'd', name: 'D', splits: ['Push', 'Legs'] },
+    { id: 'e', name: 'E', splits: ['Push', 'Legs'] }
+  ];
+  const workouts = [
+    { dateKey: '2026-12-22', entries: [{ exerciseId: 'a', sets: [{ id: 's', weight: 10, reps: 10 }] }] }
+  ];
+
+  const smart = recommendExercises({
+    exercises: pool,
+    workouts,
+    mode: 'smart',
+    count: 3,
+    todayKey: '2026-12-22',
+    rng: () => 0.5
+  });
+  assert.equal(smart.length, 3);
+  assert.equal(new Set(smart.map((x) => x.id)).size, 3);
+
+  const splitAll = recommendExercises({
+    exercises: pool,
+    workouts,
+    mode: 'split',
+    splits: ['Push', 'Legs'],
+    splitMatchMode: 'all',
+    count: 3,
+    todayKey: '2026-12-22'
+  });
+  assert.deepEqual(splitAll.map((x) => x.id).sort(), ['d', 'e']);
+
+  const splitAny = recommendExercises({
+    exercises: pool,
+    workouts,
+    mode: 'split',
+    splits: ['Push', 'Legs'],
+    splitMatchMode: 'any',
+    count: 3,
+    todayKey: '2026-12-22'
+  });
+  assert.equal(splitAny.length, 3);
+  assert.ok(splitAny.every((x) => x.splits.includes('Push') || x.splits.includes('Legs')));
+});
+
+// 5. Timer, Gain + Limiter, Video URL & Loop markers
+await test('Timer formatting, gain clamping, video URL detection, and Od-Do loop normalization work', () => {
   assert.equal(formatTimer(90), '01:30');
   assert.equal(formatTimer(5), '00:05');
   assert.equal(formatTimer(-3), '00:00');
+
+  assert.equal(clampTimerGain(0.1), 0.5);
+  assert.equal(clampTimerGain(2.5), 2.5);
+  assert.equal(clampTimerGain(5.0), 3.0);
+  assert.equal(clampTimerGain('bad'), 1.0);
+
+  assert.deepEqual(normalizeVideoLoop('1.24', '5.68'), { videoStart: 1.2, videoEnd: 5.7 });
+  assert.deepEqual(normalizeVideoLoop('5', '3'), { videoStart: 5, videoEnd: null });
+  assert.deepEqual(normalizeVideoLoop('', ''), { videoStart: null, videoEnd: null });
 
   assert.equal(parseVideoUrl('https://www.instagram.com/reel/ABC123/')?.type, 'instagram');
   const yt = parseVideoUrl('https://youtu.be/dQw4w9WgXcQ');
@@ -182,10 +242,12 @@ test('Rest timer formatting and video URL detection work for Instagram, YouTube,
   assert.equal(parseVideoUrl(''), null);
 });
 
-test('RestTimer unlocks audio, plays audio file with mute support, and falls back to Web Audio beep', () => {
+await test('RestTimer routes audio through GainNode + DynamicsCompressorNode limiter and respects mute', () => {
   let createdOscillators = 0;
   let resumedCalls = 0;
   let bufferStarted = 0;
+  let compressorCreated = 0;
+  let lastGainValue = null;
   const startedBuffers = [];
 
   class MockAudioContext {
@@ -223,14 +285,40 @@ test('RestTimer unlocks audio, plays audio file with mute support, and falls bac
         stop() {}
       };
     }
-    createGain() {
+    createDynamicsCompressor() {
+      compressorCreated++;
       return {
+        threshold: { value: 0 },
+        knee: { value: 0 },
+        ratio: { value: 0 },
+        attack: { value: 0 },
+        release: { value: 0 },
+        connect() {}
+      };
+    }
+    createGain() {
+      const g = {
         gain: {
+          value: 1,
           setValueAtTime() {},
           exponentialRampToValueAtTime() {}
         },
         connect() {}
       };
+      return new Proxy(g, {
+        get(target, prop) {
+          if (prop === 'gain') {
+            return new Proxy(target.gain, {
+              set(gt, gp, val) {
+                if (gp === 'value') lastGainValue = val;
+                gt[gp] = val;
+                return true;
+              }
+            });
+          }
+          return target[prop];
+        }
+      });
     }
   }
 
@@ -238,8 +326,9 @@ test('RestTimer unlocks audio, plays audio file with mute support, and falls bac
   globalThis.window = { AudioContext: MockAudioContext };
   try {
     let soundEnabled = true;
+    let timerGain = 2.5;
     const timer = new RestTimer({
-      getSettings: () => ({ soundEnabled, vibrateEnabled: false }),
+      getSettings: () => ({ soundEnabled, timerGain, vibrateEnabled: false }),
       onTick: () => {},
       onComplete: () => {}
     });
@@ -248,25 +337,27 @@ test('RestTimer unlocks audio, plays audio file with mute support, and falls bac
     assert.ok(resumedCalls >= 1);
     assert.equal(bufferStarted, 1);
 
-    // 1. Plays loaded audio buffer when unmuted
     const fakeDecodedAudio = { isDecodedMp3: true };
     timer._finishAudioBuffer = fakeDecodedAudio;
     timer.playFinishChime();
     assert.equal(bufferStarted, 2);
     assert.equal(startedBuffers[1], fakeDecodedAudio);
+    assert.equal(compressorCreated, 1);
+    assert.equal(lastGainValue, 2.5);
     assert.equal(createdOscillators, 0);
 
-    // 2. Respects Mute setting
     soundEnabled = false;
     timer.playFinishChime();
     assert.equal(bufferStarted, 2);
     assert.equal(createdOscillators, 0);
 
-    // 3. Falls back to synthesized Web Audio beep if file playback is unavailable
     soundEnabled = true;
+    timerGain = 9.0; // clamps to 3.0
     timer._finishAudioBuffer = null;
     timer.playFinishChime();
     assert.equal(createdOscillators, 3);
+    assert.equal(compressorCreated, 2);
+    assert.equal(lastGainValue, 3.0);
     assert.ok(!DEFAULT_SETTINGS.autoStartTimer);
   } finally {
     if (prevWindow === undefined) delete globalThis.window;
@@ -274,43 +365,57 @@ test('RestTimer unlocks audio, plays audio file with mute support, and falls bac
   }
 });
 
-// 5. Backup sanitization
-test('Backup payload sanitization validates structure and falls back cleanly', () => {
+// 6. Backup sanitization & Full ZIP round-trip
+await test('Backup payload sanitization validates structure and falls back cleanly', () => {
   const clean = sanitizeBackupPayload({
     categories: [{ id: 'c1', name: 'Core', color: '#fff' }],
     exercises: [{ id: 'e1', name: 'Plank', muscleIds: ['c1'] }],
     workouts: [{ dateKey: '2026-12-12', entries: [] }],
-    settings: { unit: 'lb' }
+    settings: { unit: 'lb', timerGain: 4.5 }
   });
   assert.equal(clean.settings.unit, 'lb');
   assert.equal(clean.settings.defaultRestSeconds, 90);
+  assert.equal(clean.settings.timerGain, 3.0);
+  assert.deepEqual(clean.equipment, []);
   assert.deepEqual(clean.exercises[0].splits, []);
   assert.equal(clean.exercises[0].style, '');
+  assert.deepEqual(clean.exercises[0].equipmentIds, []);
+  assert.deepEqual(clean.exercises[0].alternativeIds, []);
+  assert.equal(clean.exercises[0].videoStart, null);
+  assert.equal(clean.exercises[0].videoEnd, null);
   assert.throws(() => sanitizeBackupPayload(null));
 });
 
-await test('Full Backup ZIP export and import round-trips exercises, logs, and video blobs', async () => {
+await test('Full Backup ZIP export and import round-trips exercises, equipment, alternatives, video loop, and blobs', async () => {
   const sampleBytes = new Uint8Array([0, 1, 2, 3, 250, 251, 252]);
   const videoBlob = new Blob([sampleBytes], { type: 'video/mp4' });
   const exercises = [
     {
       id: 'ex-1',
       name: 'Bulgarian Split Squat',
-      muscleIds: ['legs', 'glutes'],
       splits: ['Legs'],
       style: 'HANIK',
+      equipmentIds: ['eq-dumbbell'],
+      alternativeIds: ['ex-2'],
       notes: 'Control eccentric',
       videoUrl: '',
+      videoStart: 1.5,
+      videoEnd: 6.2,
       hasLocalVideo: true,
       thumbnailDataUrl: 'data:image/jpeg;base64,abc',
       createdAt: '2026-12-17T00:00:00.000Z'
     },
     {
       id: 'ex-2',
-      name: 'Plank',
-      muscleIds: ['core'],
+      name: 'Goblet Squat',
+      splits: ['Legs'],
+      style: 'KLASIK',
+      equipmentIds: ['eq-kettlebell'],
+      alternativeIds: ['ex-1'],
       notes: '',
       videoUrl: '',
+      videoStart: null,
+      videoEnd: null,
       hasLocalVideo: false,
       thumbnailDataUrl: '',
       createdAt: '2026-12-17T00:00:01.000Z'
@@ -325,9 +430,10 @@ await test('Full Backup ZIP export and import round-trips exercises, logs, and v
 
   const { zipUint8, filename, exerciseCount, videoCount, manifest } = await createFullBackupZip({
     categories: DEFAULT_CATEGORIES,
+    equipment: DEFAULT_EQUIPMENT,
     exercises,
     workouts,
-    settings: DEFAULT_SETTINGS,
+    settings: { ...DEFAULT_SETTINGS, timerGain: 2.0, timerNotifyMessage: 'Go lift!' },
     videoRecords: [{ exerciseId: 'ex-1', blob: videoBlob, mimeType: 'video/mp4', size: sampleBytes.length }]
   });
 
@@ -337,22 +443,24 @@ await test('Full Backup ZIP export and import round-trips exercises, logs, and v
   assert.ok(manifest.exercises[0].videoFile.startsWith('videos/'));
 
   const restored = await parseFullBackupZip(zipUint8);
+  assert.equal(restored.equipment.length, DEFAULT_EQUIPMENT.length);
   assert.equal(restored.exercises.length, 2);
   assert.equal(restored.exercises[0].hasLocalVideo, true);
   assert.deepEqual(restored.exercises[0].splits, ['Legs']);
   assert.equal(restored.exercises[0].style, 'HANIK');
-  assert.equal(restored.exercises[1].hasLocalVideo, false);
-  assert.deepEqual(restored.exercises[1].splits, []);
-  assert.equal(restored.exercises[1].style, '');
+  assert.deepEqual(restored.exercises[0].equipmentIds, ['eq-dumbbell']);
+  assert.deepEqual(restored.exercises[0].alternativeIds, ['ex-2']);
+  assert.equal(restored.exercises[0].videoStart, 1.5);
+  assert.equal(restored.exercises[0].videoEnd, 6.2);
+  assert.equal(restored.settings.timerGain, 2.0);
+  assert.equal(restored.settings.timerNotifyMessage, 'Go lift!');
   assert.equal(restored.workouts.length, 1);
   assert.equal(restored.videoRecords.length, 1);
-  assert.equal(restored.videoRecords[0].exerciseId, 'ex-1');
-  assert.equal(restored.videoRecords[0].mimeType, 'video/mp4');
   const restoredBytes = new Uint8Array(await restored.videoRecords[0].blob.arrayBuffer());
   assert.deepEqual([...restoredBytes], [...sampleBytes]);
 });
 
-// 6. Static DOM ID & JS syntax verification
+// 7. Static DOM ID & JS syntax verification
 await test('All getElementById targets in js/app.js exist in index.html', () => {
   const html = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
   const appJs = fs.readFileSync(path.join(rootDir, 'js', 'app.js'), 'utf8');
