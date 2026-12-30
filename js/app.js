@@ -844,7 +844,7 @@ function hasActiveExerciseFilters({ query, splits, styles, equipmentIds }) {
 
 function renderExerciseLibrary() {
   document.getElementById('btn-lib-split-mode').textContent =
-    state.librarySplitMatchMode === 'all' ? 'Match: All' : 'Match: Any';
+    state.librarySplitMatchMode === 'exact' ? 'Match: Exact' : 'Match: Any';
 
   renderOptionChips('library-split-chips', EXERCISE_SPLITS, state.librarySplits, 'data-lib-split');
   renderOptionChips('library-style-chips', EXERCISE_STYLES, state.libraryStyles, 'data-lib-style');
@@ -923,7 +923,7 @@ function renderExerciseLibrary() {
 // ===================== PICKER MODAL =====================
 function renderPickerModal() {
   document.getElementById('btn-picker-split-mode').textContent =
-    state.pickerSplitMatchMode === 'all' ? 'Match: All' : 'Match: Any';
+    state.pickerSplitMatchMode === 'exact' ? 'Match: Exact' : 'Match: Any';
 
   renderOptionChips('picker-split-chips', EXERCISE_SPLITS, state.pickerSplits, 'data-pick-split');
   renderOptionChips('picker-style-chips', EXERCISE_STYLES, state.pickerStyles, 'data-pick-style');
@@ -1004,7 +1004,7 @@ function renderRecommenderModal() {
   document.getElementById('btn-rec-mode-split').className = `btn ${isSplit ? 'btn-primary' : 'btn-secondary'} btn-sm`;
   document.getElementById('rec-split-controls').style.display = isSplit ? 'block' : 'none';
   document.getElementById('btn-rec-split-mode').textContent =
-    state.recSplitMatchMode === 'all' ? 'Match: All' : 'Match: Any';
+    state.recSplitMatchMode === 'exact' ? 'Match: Exact' : 'Match: Any';
 
   renderOptionChips('rec-split-chips', EXERCISE_SPLITS, state.recSplits, 'data-rec-split');
 
@@ -1497,7 +1497,7 @@ function bindEvents() {
     renderRecommenderModal();
   });
   document.getElementById('btn-rec-split-mode').addEventListener('click', () => {
-    state.recSplitMatchMode = state.recSplitMatchMode === 'any' ? 'all' : 'any';
+    state.recSplitMatchMode = state.recSplitMatchMode === 'any' ? 'exact' : 'any';
     generateRecommendations();
     renderRecommenderModal();
   });
@@ -1714,7 +1714,7 @@ function bindEvents() {
   });
   document.getElementById('btn-new-exercise').addEventListener('click', () => openExerciseModal(null, false));
   document.getElementById('btn-lib-split-mode').addEventListener('click', () => {
-    state.librarySplitMatchMode = state.librarySplitMatchMode === 'any' ? 'all' : 'any';
+    state.librarySplitMatchMode = state.librarySplitMatchMode === 'any' ? 'exact' : 'any';
     renderExerciseLibrary();
   });
   document.getElementById('btn-open-equipment').addEventListener('click', () => {
@@ -1780,7 +1780,7 @@ function bindEvents() {
     openExerciseModal(null, true);
   });
   document.getElementById('btn-picker-split-mode').addEventListener('click', () => {
-    state.pickerSplitMatchMode = state.pickerSplitMatchMode === 'any' ? 'all' : 'any';
+    state.pickerSplitMatchMode = state.pickerSplitMatchMode === 'any' ? 'exact' : 'any';
     renderPickerModal();
   });
   document.getElementById('picker-split-chips').addEventListener('click', (e) => {

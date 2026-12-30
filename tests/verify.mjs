@@ -17,6 +17,7 @@ import {
   shiftDateKey,
   formatHumanDate,
   getMonthGrid,
+  matchesSplitFilter,
   filterExercises,
   estimate1RM,
   getPreviousSession,
@@ -70,46 +71,54 @@ await test('Calendar month grid is Monday-first and complete rows of 7', () => {
   assert.equal(grid.filter((c) => c.inCurrentMonth).length, 31);
 });
 
-// 2. Splits (Any/All), Style, and Equipment filtering
-await test('Split Any/All, Style (HANIK/KLASIK), and Equipment filters work with backwards compatibility', () => {
+// 2. Splits (Any/Exact), Style, and Equipment filtering
+await test('Split Any/Exact, Style (HANIK/KLASIK), and Equipment filters work with backwards compatibility', () => {
   const mixed = [
     { id: '1', name: 'Bench Press', splits: ['Push'], style: 'KLASIK', equipmentIds: ['eq-barbell'] },
-    { id: '2', name: 'Kettlebell Clean & Press', splits: ['Push', 'Pull'], style: 'HANIK', equipmentIds: ['eq-kettlebell'] },
+    { id: '2', name: 'Kettlebell Clean & Press', splits: ['Pull', 'Push'], style: 'HANIK', equipmentIds: ['eq-kettlebell'] },
     { id: '3', name: 'Thruster', splits: ['Push', 'Legs'], style: 'HANIK', equipmentIds: ['eq-barbell', 'eq-kettlebell'] },
     { id: '4', name: 'Lat Pulldown', splits: ['Pull'], style: 'KLASIK', equipmentIds: ['eq-cable'] },
-    { id: '5', name: 'Legacy Plank' } // missing splits, style, equipmentIds
+    { id: '5', name: 'Legacy Plank' }, // missing splits, style, equipmentIds
+    { id: '6', name: 'Burpee Pull-Up', splits: ['Push', 'Pull', 'Legs'], style: 'HANIK', equipmentIds: [] }
   ];
 
-  assert.equal(filterExercises(mixed, {}).length, 5);
+  // Empty split selection returns all exercises
+  assert.equal(filterExercises(mixed, {}).length, 6);
 
-  // Split Any (OR): Push + Legs matches 1, 2, 3
+  // Direct matchesSplitFilter checks (order-insensitive & deduplicated)
+  assert.equal(matchesSplitFilter(['pull', 'push', 'Push'], ['Push', 'Pull'], 'exact'), true);
+  assert.equal(matchesSplitFilter(['Push', 'Pull', 'Legs'], ['Push', 'Pull'], 'exact'), false);
+  assert.equal(matchesSplitFilter(['Push'], ['Push', 'Pull'], 'exact'), false);
+  assert.equal(matchesSplitFilter([], [], 'exact'), true);
+
+  // Split Any (OR): Push + Pull matches 1, 2, 3, 4, 6
   assert.deepEqual(
-    filterExercises(mixed, { splits: ['Push', 'Legs'], splitMatchMode: 'any' }).map((e) => e.id),
-    ['1', '2', '3']
+    filterExercises(mixed, { splits: ['Push', 'Pull'], splitMatchMode: 'any' }).map((e) => e.id),
+    ['1', '6', '2', '4', '3']
   );
 
-  // Split All (AND): Push + Legs strictly matches only Thruster (3), never Pull-only or Push-only
+  // Split Exact: Push + Pull strictly matches ONLY ['Push', 'Pull'] (2), never ['Push', 'Pull', 'Legs'] (6) or ['Push'] (1)
   assert.deepEqual(
-    filterExercises(mixed, { splits: ['Push', 'Legs'], splitMatchMode: 'all' }).map((e) => e.id),
-    ['3']
+    filterExercises(mixed, { splits: ['Push', 'Pull'], splitMatchMode: 'exact' }).map((e) => e.id),
+    ['2']
   );
 
-  // Single split works in both modes
+  // Single split Exact: Pull strictly matches ONLY ['Pull'] (4), never ['Push', 'Pull'] (2) or ['Push', 'Pull', 'Legs'] (6)
   assert.deepEqual(
-    filterExercises(mixed, { splits: ['Pull'], splitMatchMode: 'all' }).map((e) => e.id),
-    ['2', '4']
+    filterExercises(mixed, { splits: ['Pull'], splitMatchMode: 'exact' }).map((e) => e.id),
+    ['4']
   );
 
   // Style OR logic
-  assert.deepEqual(filterExercises(mixed, { styles: ['HANIK'] }).map((e) => e.id), ['2', '3']);
-  assert.deepEqual(filterExercises(mixed, { styles: ['HANIK', 'KLASIK'] }).map((e) => e.id), ['1', '2', '4', '3']);
+  assert.deepEqual(filterExercises(mixed, { styles: ['HANIK'] }).map((e) => e.id), ['6', '2', '3']);
+  assert.deepEqual(filterExercises(mixed, { styles: ['HANIK', 'KLASIK'] }).map((e) => e.id), ['1', '6', '2', '4', '3']);
 
   // Dynamic equipment filter
   assert.deepEqual(filterExercises(mixed, { equipmentIds: ['eq-barbell'] }).map((e) => e.id), ['1', '3']);
 
   // Combined query + split + style + equipment
   assert.deepEqual(
-    filterExercises(mixed, { query: 'thruster', splits: ['Push', 'Legs'], splitMatchMode: 'all', styles: ['HANIK'], equipmentIds: ['eq-kettlebell'] }).map((e) => e.id),
+    filterExercises(mixed, { query: 'thruster', splits: ['Push', 'Legs'], splitMatchMode: 'exact', styles: ['HANIK'], equipmentIds: ['eq-kettlebell'] }).map((e) => e.id),
     ['3']
   );
 });
@@ -172,13 +181,14 @@ await test('Previous session, PR detection, and split-colored day summary comput
 });
 
 // 4. Offline 3-item Recommender
-await test('Offline exercise recommender returns up to 3 items in Smart Random and By Split Any/All modes', () => {
+await test('Offline exercise recommender returns up to 3 items in Smart Random and By Split Any/Exact modes', () => {
   const pool = [
     { id: 'a', name: 'A', splits: ['Push'] },
     { id: 'b', name: 'B', splits: ['Pull'] },
     { id: 'c', name: 'C', splits: ['Legs'] },
     { id: 'd', name: 'D', splits: ['Push', 'Legs'] },
-    { id: 'e', name: 'E', splits: ['Push', 'Legs'] }
+    { id: 'e', name: 'E', splits: ['Legs', 'Push'] },
+    { id: 'f', name: 'F', splits: ['Push', 'Pull', 'Legs'] }
   ];
   const workouts = [
     { dateKey: '2026-12-22', entries: [{ exerciseId: 'a', sets: [{ id: 's', weight: 10, reps: 10 }] }] }
@@ -195,16 +205,29 @@ await test('Offline exercise recommender returns up to 3 items in Smart Random a
   assert.equal(smart.length, 3);
   assert.equal(new Set(smart.map((x) => x.id)).size, 3);
 
-  const splitAll = recommendExercises({
+  // Exact mode must exclude 'f' (['Push', 'Pull', 'Legs']) and 'a' (['Push'])
+  const splitExact = recommendExercises({
     exercises: pool,
     workouts,
     mode: 'split',
     splits: ['Push', 'Legs'],
-    splitMatchMode: 'all',
+    splitMatchMode: 'exact',
     count: 3,
     todayKey: '2026-12-22'
   });
-  assert.deepEqual(splitAll.map((x) => x.id).sort(), ['d', 'e']);
+  assert.deepEqual(splitExact.map((x) => x.id).sort(), ['d', 'e']);
+
+  // Single split Exact mode must return only 'a' (['Push'])
+  const singleSplitExact = recommendExercises({
+    exercises: pool,
+    workouts,
+    mode: 'split',
+    splits: ['Push'],
+    splitMatchMode: 'exact',
+    count: 3,
+    todayKey: '2026-12-22'
+  });
+  assert.deepEqual(singleSplitExact.map((x) => x.id), ['a']);
 
   const splitAny = recommendExercises({
     exercises: pool,

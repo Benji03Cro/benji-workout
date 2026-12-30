@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fitclips-v6';
+const CACHE_NAME = 'fitclips-v7';
 const ASSETS = [
   './',
   './index.html',

@@ -227,7 +227,21 @@ export function getMonthGrid(year, monthIndex, todayKey = formatDateKey(new Date
 }
 
 /**
- * Filters exercises by text query, movement splits (Any=OR / All=AND),
+ * Checks whether an exercise's splits match the selected splits under
+ * 'any' (OR) or 'exact' (strict deduplicated set equality) mode.
+ */
+export function matchesSplitFilter(exerciseSplits, selectedSplits, splitMatchMode = 'any') {
+  const activeSplits = normalizeExerciseSplits(selectedSplits);
+  if (activeSplits.length === 0) return true;
+  const exSplits = normalizeExerciseSplits(exerciseSplits);
+  if (splitMatchMode === 'exact') {
+    return exSplits.length === activeSplits.length && activeSplits.every((s, idx) => exSplits[idx] === s);
+  }
+  return activeSplits.some((s) => exSplits.includes(s));
+}
+
+/**
+ * Filters exercises by text query, movement splits (Any=OR / Exact=strict set match),
  * exercise styles (OR), and custom equipment tags (OR).
  */
 export function filterExercises(
@@ -253,13 +267,8 @@ export function filterExercises(
         const hay = `${ex.name} ${ex.notes || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
-      if (activeSplits.length > 0) {
-        const exSplits = normalizeExerciseSplits(ex.splits);
-        if (splitMatchMode === 'all') {
-          if (!activeSplits.every((s) => exSplits.includes(s))) return false;
-        } else if (!activeSplits.some((s) => exSplits.includes(s))) {
-          return false;
-        }
+      if (!matchesSplitFilter(ex.splits, activeSplits, splitMatchMode)) {
+        return false;
       }
       if (activeStyles.length > 0) {
         const exStyle = normalizeExerciseStyle(ex.style);
@@ -455,7 +464,7 @@ function weightedPickSubset(pool, lastLoggedMap, todayKey, count, rng) {
 /**
  * Generates up to `count` (default 3) offline exercise recommendations.
  * - mode 'smart': soft rotation bias toward exercises not logged recently.
- * - mode 'split': filters by chosen split(s) respecting `splitMatchMode` ('any' | 'all'),
+ * - mode 'split': filters by chosen split(s) respecting `splitMatchMode` ('any' | 'exact'),
  *   then applies soft recency bias.
  */
 export function recommendExercises({
